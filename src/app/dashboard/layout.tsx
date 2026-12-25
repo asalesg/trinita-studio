@@ -67,7 +67,7 @@ export default async function DashboardLayout({ children }: DashboardLayoutProps
             </span>
           </Link>
 
-          <DashboardNav role={session.role} />
+          <DashboardNav role={session.role} professionalId={session.professionalId} />
 
           <div className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle />
@@ -99,7 +99,7 @@ export default async function DashboardLayout({ children }: DashboardLayoutProps
           </div>
         </div>
 
-        <DashboardNav role={session.role} mobile />
+        <DashboardNav role={session.role} professionalId={session.professionalId} mobile />
       </header>
 
       <main id="main-content" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">

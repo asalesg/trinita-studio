@@ -1,0 +1,740 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ProfessionalType } from '@prisma/client';
+import { UserSession } from '@/features/auth/actions';
+import {
+  getProfessionalProfileReport,
+  ProfessionalProfileReport,
+  updateProfessional,
+} from '@/features/professionals/actions';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  ArrowLeft,
+  Pencil,
+  Phone,
+  Mail,
+  KeyRound,
+  FileText,
+  Copy,
+  Check,
+  Scissors,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  formatCurrency,
+  formatDateTime,
+  formatShortDate,
+  getSpecialtyBadgeClass,
+  PAYMENT_METHOD_LABELS,
+  SPECIALTY_LABELS,
+} from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+interface ProfessionalProfileViewProps {
+  session: UserSession;
+  initialReport: ProfessionalProfileReport;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export default function ProfessionalProfileView({
+  session,
+  initialReport,
+}: ProfessionalProfileViewProps) {
+  const router = useRouter();
+  const [report, setReport] = useState<ProfessionalProfileReport>(initialReport);
+  const [yearLoading, setYearLoading] = useState(false);
+  const [copiedIR, setCopiedIR] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Edit Profile Modal (Admin)
+  const [editOpen, setEditOpen] = useState(false);
+  const [name, setName] = useState(report.professional.name);
+  const [type, setType] = useState<ProfessionalType>(report.professional.type);
+  const [phone, setPhone] = useState(report.professional.phone || '');
+  const [email, setEmail] = useState(report.professional.email || '');
+  const [document, setDocument] = useState(report.professional.document || '');
+  const [pixKey, setPixKey] = useState(report.professional.pixKey || '');
+  const [commissionPct, setCommissionPct] = useState(
+    String(Math.round(report.professional.commissionRate * 100))
+  );
+  const [bio, setBio] = useState(report.professional.bio || '');
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const isAdmin = session.role === 'ADMIN';
+  const { professional, horizons, monthlyBreakdown, recentAppointments } = report;
+  const pctLabel = `${Math.round(professional.commissionRate * 100)}%`;
+
+  const handleYearChange = async (yearStr: string | null) => {
+    if (!yearStr) return;
+    const yr = parseInt(yearStr, 10);
+    if (isNaN(yr)) return;
+    setYearLoading(true);
+    const fresh = await getProfessionalProfileReport(professional.id, yr);
+    if (fresh.success && fresh.data) {
+      setReport(fresh.data);
+      router.replace(`/dashboard/team/${professional.id}?year=${yr}`, { scroll: false });
+    }
+    setYearLoading(false);
+  };
+
+  const openEditModal = () => {
+    setName(professional.name);
+    setType(professional.type);
+    setPhone(professional.phone || '');
+    setEmail(professional.email || '');
+    setDocument(professional.document || '');
+    setPixKey(professional.pixKey || '');
+    setCommissionPct(String(Math.round(professional.commissionRate * 100)));
+    setBio(professional.bio || '');
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEditError(null);
+
+    const pct = parseFloat(commissionPct);
+    const rate = !isNaN(pct) && pct > 0 && pct <= 100 ? pct / 100 : 0.6;
+
+    setSaving(true);
+    const res = await updateProfessional(professional.id, {
+      name,
+      type,
+      phone,
+      email,
+      document,
+      pixKey,
+      bio,
+      commissionRate: rate,
+    });
+    setSaving(false);
+
+    if (res.success) {
+      setEditOpen(false);
+      setFeedback('Ficha cadastral atualizada com sucesso.');
+      const fresh = await getProfessionalProfileReport(professional.id, report.selectedYear);
+      if (fresh.success && fresh.data) {
+        setReport(fresh.data);
+      }
+    } else {
+      setEditError(res.error || 'Erro ao salvar perfil.');
+    }
+  };
+
+  const handleCopyIRSummary = async () => {
+    const lines = [
+      `DEMONSTRATIVO ANUAL DE RENDIMENTOS — TRINITÁ STUDIO (${report.selectedYear})`,
+      `Profissional: ${professional.name} (${SPECIALTY_LABELS[professional.type]})`,
+      `CPF / CNPJ (MEI): ${professional.document || 'Não informado'}`,
+      `Percentual de comissão: ${pctLabel}`,
+      `--------------------------------------------------`,
+      `Total Bruto Movimentado no Ano: ${formatCurrency(horizons.annual.gross)}`,
+      `Total Líquido da Profissional (${pctLabel}): ${formatCurrency(horizons.annual.commission)}`,
+      `  • Já Repassado (Pago): ${formatCurrency(horizons.annual.settledCommission)}`,
+      `  • Pendente de Repasse: ${formatCurrency(horizons.annual.pendingCommission)}`,
+      `Total de Atendimentos Realizados: ${horizons.annual.count}`,
+      `--------------------------------------------------`,
+      `DETALHAMENTO MENSAL (${report.selectedYear}):`,
+      ...monthlyBreakdown.map(
+        (m) =>
+          `${m.monthLabel.padEnd(10, ' ')} | ${String(m.count).padStart(3, ' ')} atend. | Bruto: ${formatCurrency(m.gross)} | Comissão (${pctLabel}): ${formatCurrency(m.commission)}`
+      ),
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedIR(true);
+      setTimeout(() => setCopiedIR(false), 2500);
+    } catch {
+      // Fallback silent
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Top Breadcrumb */}
+      {isAdmin && (
+        <div>
+          <Link
+            href="/dashboard/team"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Voltar para Equipe
+          </Link>
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border bg-confirmed-bg border-confirmed-border text-confirmed-fg text-sm"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {feedback}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs font-semibold underline underline-offset-4"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {/* SECTION 1: Profile Identity & Fiscal Details */}
+      <section className="rounded-2xl border border-border bg-card p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <span className="w-16 h-16 rounded-full bg-primary text-primary-foreground font-display text-2xl font-bold flex items-center justify-center shrink-0">
+              {getInitials(professional.name)}
+            </span>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-[-0.02em] text-foreground">
+                  {professional.name}
+                </h1>
+                <span
+                  className={cn(
+                    'text-xs px-3 py-0.5 rounded-full font-medium border',
+                    getSpecialtyBadgeClass(professional.type)
+                  )}
+                >
+                  {SPECIALTY_LABELS[professional.type]}
+                </span>
+              </div>
+
+              {professional.bio && (
+                <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+                  {professional.bio}
+                </p>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                No estúdio desde {formatShortDate(professional.joinedAt)}
+                {professional.username ? ` · usuário de acesso: @${professional.username}` : ''} ·
+                divisão acordada: <strong className="text-foreground">{pctLabel}</strong>
+              </p>
+            </div>
+          </div>
+
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={openEditModal}
+              className="rounded-full self-start shrink-0"
+            >
+              <Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Editar Perfil
+            </Button>
+          )}
+        </div>
+
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-border text-sm">
+          <div className="p-3.5 rounded-xl bg-secondary/50 border border-border/80">
+            <dt className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Phone className="h-3.5 w-3.5" aria-hidden="true" /> Telefone / WhatsApp
+            </dt>
+            <dd className="font-semibold text-foreground mt-1 tabular-nums">
+              {professional.phone || 'Não informado'}
+            </dd>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-secondary/50 border border-border/80">
+            <dt className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Mail className="h-3.5 w-3.5" aria-hidden="true" /> E-mail
+            </dt>
+            <dd className="font-semibold text-foreground mt-1 truncate">
+              {professional.email || 'Não informado'}
+            </dd>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-secondary/50 border border-border/80">
+            <dt className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Chave PIX para Repasse
+            </dt>
+            <dd className="font-semibold text-foreground mt-1 truncate">
+              {professional.pixKey || 'Não cadastrada'}
+            </dd>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-secondary/50 border border-border/80">
+            <dt className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" /> CPF / CNPJ (MEI / IR)
+            </dt>
+            <dd className="font-semibold text-foreground mt-1 tabular-nums truncate">
+              {professional.document || 'Não informado'}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* SECTION 2: 4 Revenue Horizons (7d, 30d, 3 months, Annual) */}
+      <section className="space-y-3" aria-label="Resumo de faturamento por período">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-foreground">
+              Faturamento &amp; Comissões ({pctLabel})
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Visão consolidada dos atendimentos realizados na última semana, mês, trimestre e
+              acumulado anual.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 rounded-2xl border border-border bg-card divide-y sm:divide-y-0 sm:divide-x divide-border overflow-hidden">
+          {/* Last 7 days */}
+          <div className="p-5 space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Última Semana (7 dias)</p>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {formatCurrency(horizons.lastWeek.commission)}
+            </p>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Bruto: {formatCurrency(horizons.lastWeek.gross)} · {horizons.lastWeek.count}{' '}
+              {horizons.lastWeek.count === 1 ? 'atend.' : 'atend.'}
+            </p>
+          </div>
+
+          {/* Last 30 days */}
+          <div className="p-5 space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Último Mês (30 dias)</p>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {formatCurrency(horizons.lastMonth.commission)}
+            </p>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Bruto: {formatCurrency(horizons.lastMonth.gross)} · {horizons.lastMonth.count}{' '}
+              {horizons.lastMonth.count === 1 ? 'atend.' : 'atend.'}
+            </p>
+          </div>
+
+          {/* Last 3 months */}
+          <div className="p-5 space-y-1.5 border-t sm:border-t lg:border-t-0 border-border">
+            <p className="text-xs font-medium text-muted-foreground">Últimos 3 Meses (90 dias)</p>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {formatCurrency(horizons.lastQuarter.commission)}
+            </p>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Bruto: {formatCurrency(horizons.lastQuarter.gross)} · {horizons.lastQuarter.count}{' '}
+              {horizons.lastQuarter.count === 1 ? 'atend.' : 'atend.'}
+            </p>
+          </div>
+
+          {/* Annual / IR */}
+          <div className="p-5 space-y-1.5 bg-accent/35 border-t sm:border-t lg:border-t-0 border-border">
+            <p className="text-xs font-semibold text-primary">
+              Anual {report.selectedYear} (Base IR / MEI)
+            </p>
+            <p className="text-2xl font-bold tabular-nums text-primary">
+              {formatCurrency(horizons.annual.commission)}
+            </p>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Bruto: {formatCurrency(horizons.annual.gross)} · {horizons.annual.count} atend.
+            </p>
+            <p className="text-[11px] tabular-nums text-confirmed-fg font-medium pt-0.5">
+              Pago: {formatCurrency(horizons.annual.settledCommission)}
+              {horizons.annual.pendingCommission > 0 && (
+                <span className="text-pending-fg">
+                  {' '}
+                  · A receber: {formatCurrency(horizons.annual.pendingCommission)}
+                </span>
+              )}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 3: Annual Month-by-Month IR / MEI Statement */}
+      <section className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">
+              Demonstrativo Anual para Imposto de Renda &amp; DASN-SIMEI
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Consolidação mês a mês dos rendimentos realizados em {report.selectedYear} para
+              auxiliar na declaração anual.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <Select
+              value={String(report.selectedYear)}
+              onValueChange={handleYearChange}
+              disabled={yearLoading}
+            >
+              <SelectTrigger className="w-28 h-9 rounded-full bg-background text-xs font-semibold tabular-nums">
+                <SelectValue placeholder="Ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {report.availableYears.map((yr) => (
+                  <SelectItem key={yr} value={String(yr)}>
+                    Ano {yr}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCopyIRSummary}
+              className="rounded-full text-xs h-9"
+            >
+              {copiedIR ? (
+                <>
+                  <Check className="h-3.5 w-3.5 mr-1.5 text-confirmed-fg" aria-hidden="true" />
+                  Resumo copiado
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Copiar p/ Contador
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader className="bg-secondary/50">
+              <TableRow className="border-b border-border hover:bg-transparent">
+                <TableHead className="text-xs font-semibold text-muted-foreground py-3">
+                  Mês ({report.selectedYear})
+                </TableHead>
+                <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                  Atendimentos
+                </TableHead>
+                <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                  Bruto Movimentado
+                </TableHead>
+                <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                  Comissão ({pctLabel})
+                </TableHead>
+                <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                  Já Repassado (Pago)
+                </TableHead>
+                <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                  Pendente
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {monthlyBreakdown.map((row) => (
+                <TableRow
+                  key={row.monthIndex}
+                  className={cn(
+                    'border-b border-border/70',
+                    row.count === 0 && 'opacity-55'
+                  )}
+                >
+                  <TableCell className="py-3 text-xs sm:text-sm font-medium text-foreground">
+                    {row.monthLabel}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-xs sm:text-sm text-muted-foreground">
+                    {row.count}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-xs sm:text-sm text-foreground">
+                    {formatCurrency(row.gross)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-xs sm:text-sm font-semibold text-foreground">
+                    {formatCurrency(row.commission)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-xs sm:text-sm text-confirmed-fg font-medium">
+                    {formatCurrency(row.settledCommission)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-xs sm:text-sm text-pending-fg">
+                    {formatCurrency(row.pendingCommission)}
+                  </TableCell>
+                </TableRow>
+              ))}
+
+              {/* Annual Totals Row */}
+              <TableRow className="bg-secondary/65 font-bold hover:bg-secondary/65">
+                <TableCell className="py-3.5 text-xs sm:text-sm text-foreground">
+                  Total Anual ({report.selectedYear})
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-xs sm:text-sm text-foreground">
+                  {horizons.annual.count}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-xs sm:text-sm text-foreground">
+                  {formatCurrency(horizons.annual.gross)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-xs sm:text-sm text-primary">
+                  {formatCurrency(horizons.annual.commission)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-xs sm:text-sm text-confirmed-fg">
+                  {formatCurrency(horizons.annual.settledCommission)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-xs sm:text-sm text-pending-fg">
+                  {formatCurrency(horizons.annual.pendingCommission)}
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      </section>
+
+      {/* SECTION 4: Recent Confirmed Services */}
+      <section className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="px-6 py-4 border-b border-border">
+          <h2 className="text-base font-semibold text-foreground">
+            Últimos Atendimentos Realizados
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Os 15 atendimentos confirmados mais recentes desta profissional.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          {recentAppointments.length === 0 ? (
+            <div className="py-12 text-center text-sm text-muted-foreground">
+              Nenhum atendimento confirmado até o momento.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader className="bg-secondary/50">
+                <TableRow className="border-b border-border hover:bg-transparent">
+                  <TableHead className="text-xs font-semibold text-muted-foreground py-3">
+                    Data &amp; Hora
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold text-muted-foreground">
+                    Cliente
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold text-muted-foreground">
+                    Procedimento
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                    Bruto
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                    Comissão ({pctLabel})
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold text-muted-foreground text-center">
+                    Repasse
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recentAppointments.map((app) => (
+                  <TableRow key={app.id} className="border-b border-border/70">
+                    <TableCell className="py-3 text-xs sm:text-sm tabular-nums text-muted-foreground whitespace-nowrap">
+                      {formatDateTime(app.date)}
+                    </TableCell>
+                    <TableCell className="text-xs sm:text-sm font-medium text-foreground">
+                      {app.clientName}
+                    </TableCell>
+                    <TableCell className="text-xs sm:text-sm text-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Scissors className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        {app.serviceName}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-xs sm:text-sm text-foreground">
+                      {formatCurrency(app.grossPrice)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-xs sm:text-sm font-semibold text-confirmed-fg">
+                      {formatCurrency(app.commission)}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {app.payoutStatus === 'SETTLED' ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-confirmed-bg text-confirmed-fg border border-confirmed-border">
+                          Pago ·{' '}
+                          {PAYMENT_METHOD_LABELS[app.paymentMethod || ''] || app.paymentMethod}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-pending-bg text-pending-fg border border-pending-border">
+                          A pagar
+                        </span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      </section>
+
+      {/* Edit Profile Dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl font-semibold">
+              Editar Ficha da Profissional
+            </DialogTitle>
+            <DialogDescription>
+              Atualize dados de contato, chave PIX, documento MEI/CPF ou percentual de comissão.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveProfile} className="space-y-4 pt-2">
+            {editError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+              >
+                {editError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label htmlFor="editName">Nome Completo</Label>
+                <Input
+                  id="editName"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editType">Especialidade</Label>
+                <Select
+                  value={type}
+                  onValueChange={(val) => setType((val as ProfessionalType) || 'MANICURE')}
+                >
+                  <SelectTrigger id="editType" className="w-full">
+                    <SelectValue placeholder="Especialidade">
+                      {(val) => SPECIALTY_LABELS[val || 'MANICURE'] || 'Manicure'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="MANICURE">Manicure</SelectItem>
+                    <SelectItem value="HAIRDRESSER">Cabeleireira</SelectItem>
+                    <SelectItem value="DEPILATION">Depilação</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="editPhone">Telefone / WhatsApp</Label>
+                <Input
+                  id="editPhone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editEmail">E-mail</Label>
+                <Input
+                  id="editEmail"
+                  type="email"
+                  spellCheck={false}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="editDoc">CPF ou CNPJ (MEI)</Label>
+                <Input
+                  id="editDoc"
+                  value={document}
+                  onChange={(e) => setDocument(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editPix">Chave PIX</Label>
+                <Input
+                  id="editPix"
+                  spellCheck={false}
+                  value={pixKey}
+                  onChange={(e) => setPixKey(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editRate">Comissão (%)</Label>
+                <Input
+                  id="editRate"
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value={commissionPct}
+                  onChange={(e) => setCommissionPct(e.target.value)}
+                  className="tabular-nums"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="editBio">Bio / Especialidades</Label>
+              <Input id="editBio" value={bio} onChange={(e) => setBio(e.target.value)} />
+            </div>
+
+            <DialogFooter className="pt-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditOpen(false)}
+                className="rounded-full"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={saving}
+                className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                {saving ? 'Salvando…' : 'Salvar Alterações'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

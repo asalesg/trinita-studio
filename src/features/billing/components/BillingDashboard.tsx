@@ -36,12 +36,14 @@ import {
 } from '@/features/billing/actions';
 import { UserSession } from '@/features/auth/actions';
 import { Professional } from '@prisma/client';
-import { CreditCard, Clock, Scissors, Loader2, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
+import { CreditCard, Clock, Scissors, Loader2, CheckCircle2, UserCircle2 } from 'lucide-react';
 import {
   formatCurrency,
   formatDateTime,
   formatShortDate,
   PAYMENT_METHOD_LABELS,
+  SPECIALTY_LABELS,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -204,7 +206,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                 <SelectItem value="all">Todas as Profissionais</SelectItem>
                 {professionals.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name} ({p.type === 'MANICURE' ? 'Manicure' : 'Cabeleireira'})
+                    {p.name} ({SPECIALTY_LABELS[p.type] || p.type})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -212,15 +214,24 @@ export default function BillingDashboard({ session, professionals }: BillingDash
           )}
 
           {isAdmin && selectedProfId !== 'all' && (
-            <Button
-              type="button"
-              onClick={handleOpenPayout}
-              disabled={payoutLoading}
-              className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4"
-            >
-              <CreditCard className="h-4 w-4 mr-1.5" aria-hidden="true" />
-              Fechamento Semanal
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                onClick={handleOpenPayout}
+                disabled={payoutLoading}
+                className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4"
+              >
+                <CreditCard className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                Fechamento Semanal
+              </Button>
+              <Link
+                href={`/dashboard/team/${selectedProfId}`}
+                className="inline-flex items-center justify-center h-9 px-3.5 rounded-full border border-border bg-card hover:bg-secondary text-xs font-medium text-foreground transition-colors"
+              >
+                <UserCircle2 className="h-3.5 w-3.5 mr-1.5 text-primary" aria-hidden="true" />
+                Perfil &amp; IR
+              </Link>
+            </div>
           )}
 
           <Tabs

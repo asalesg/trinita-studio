@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getProfessionals, getServices, createProfessional, createService } from './actions';
+import {
+  getProfessionals,
+  getServices,
+  createProfessional,
+  createService,
+  updateService,
+  getProfessionalProfileReport,
+} from './actions';
 import { db } from '@/lib/db';
 import * as auth from '@/features/auth/actions';
 
@@ -130,6 +137,92 @@ describe('Professionals & Services Server Actions', () => {
       const res = await createService('Serviço Grátis', -10);
       expect(res.success).toBe(false);
       expect(res.error).toBe('O valor do serviço deve ser maior que zero.');
+    });
+
+    it('should allow ADMIN to update service price and category', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      const updated = {
+        id: 's1',
+        name: 'Depilação Virilha',
+        price: 80.0,
+        category: 'DEPILATION',
+      };
+      vi.spyOn(db.service, 'update').mockResolvedValue(updated as any);
+
+      const res = await updateService('s1', {
+        name: 'Depilação Virilha',
+        price: 80.0,
+        category: 'DEPILATION',
+        durationMinutes: 40,
+      });
+      expect(res.success).toBe(true);
+      expect(res.service?.price).toBe(80.0);
+    });
+  });
+
+  describe('getProfessionalProfileReport', () => {
+    it('should block CUSTOMER and other professionals from viewing profile IR report', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-other',
+        username: 'vivi',
+        name: 'Vivi',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-vivi',
+      });
+
+      const res = await getProfessionalProfileReport('prof-thais');
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('Acesso restrito');
+    });
+
+    it('should calculate week, month, quarter, and annual IR metrics for the professional', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais Almeida',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-thais',
+      });
+
+      const now = new Date();
+      vi.spyOn(db.professional, 'findUnique').mockResolvedValue({
+        id: 'prof-thais',
+        name: 'Thais Almeida',
+        type: 'MANICURE',
+        phone: '(11) 99124-3380',
+        email: 'thais@trinitastudio.com.br',
+        document: '34.812.904/0001-55',
+        pixKey: 'thais@pix.com',
+        bio: 'Manicure',
+        commissionRate: 0.6,
+        active: true,
+        joinedAt: now,
+        user: { username: 'thais' },
+        appointments: [
+          {
+            id: 'a1',
+            date: now,
+            clientName: 'Alice',
+            pricePaid: 100.0,
+            payoutStatus: 'SETTLED',
+            paymentMethod: 'PIX',
+            service: { name: 'Fibra' },
+          },
+        ],
+      } as any);
+
+      const res = await getProfessionalProfileReport('prof-thais');
+      expect(res.success).toBe(true);
+      expect(res.data?.horizons.lastWeek.commission).toBe(60.0);
+      expect(res.data?.horizons.annual.settledCommission).toBe(60.0);
+      expect(res.data?.monthlyBreakdown).toHaveLength(12);
     });
   });
 });

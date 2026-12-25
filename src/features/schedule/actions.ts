@@ -8,6 +8,9 @@ import { RecurrenceType, AppointmentStatus } from '@prisma/client';
 
 export async function getAppointments(dateStr: string) {
   try {
+    const session = await getSession();
+    const isVisitor = !session || session.role === 'CUSTOMER';
+
     // Expects YYYY-MM-DD in America/Sao_Paulo (-03:00)
     const cleanDate = dateStr.slice(0, 10);
     const startOfDay = new Date(`${cleanDate}T00:00:00.000-03:00`);
@@ -28,6 +31,14 @@ export async function getAppointments(dateStr: string) {
         date: 'asc',
       },
     });
+
+    if (isVisitor) {
+      return appointments.map((app) => ({
+        ...app,
+        clientName: 'Horário Reservado',
+        clientPhone: '',
+      }));
+    }
 
     return appointments;
   } catch (error) {

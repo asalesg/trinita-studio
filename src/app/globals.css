@@ -34,6 +34,9 @@
   --color-hair-bg: var(--hair-bg);
   --color-hair-fg: var(--hair-fg);
   --color-hair-border: var(--hair-border);
+  --color-depilation-bg: var(--depilation-bg);
+  --color-depilation-fg: var(--depilation-fg);
+  --color-depilation-border: var(--depilation-border);
   --color-confirmed-bg: var(--confirmed-bg);
   --color-confirmed-fg: var(--confirmed-fg);
   --color-confirmed-border: var(--confirmed-border);
@@ -78,6 +81,10 @@
   --hair-fg: #2B5478;
   --hair-border: #C9DCEE;
 
+  --depilation-bg: #F6F1FA;
+  --depilation-fg: #5E3A78;
+  --depilation-border: #DECDEE;
+
   --confirmed-bg: #ECF8F3;
   --confirmed-fg: #1B6B4F;
   --confirmed-border: #BCE4D3;
@@ -115,6 +122,10 @@
   --hair-bg: #17232E;
   --hair-fg: #9EC5E6;
   --hair-border: #283E52;
+
+  --depilation-bg: #231A2B;
+  --depilation-fg: #CFAEE8;
+  --depilation-border: #3F2E4F;
 
   --confirmed-bg: #142821;
   --confirmed-fg: #82D6B8;

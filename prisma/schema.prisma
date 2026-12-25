@@ -16,6 +16,13 @@ enum Role {
 enum ProfessionalType {
   MANICURE
   HAIRDRESSER
+  DEPILATION
+}
+
+enum ServiceCategory {
+  MANICURE
+  HAIRDRESSER
+  DEPILATION
 }
 
 enum AppointmentStatus {
@@ -47,22 +54,34 @@ model User {
 }
 
 model Professional {
-  id           String           @id @default(uuid())
-  name         String
-  type         ProfessionalType
-  user         User?
-  appointments Appointment[]
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  id             String           @id @default(uuid())
+  name           String
+  type           ProfessionalType
+  phone          String?
+  email          String?
+  document       String? // CPF ou CNPJ MEI para controle fiscal / IR
+  pixKey         String?
+  bio            String?
+  commissionRate Float            @default(0.6)
+  active         Boolean          @default(true)
+  joinedAt       DateTime         @default(now())
+  user           User?
+  appointments   Appointment[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 }
 
 model Service {
-  id           String        @id @default(uuid())
-  name         String
-  price        Float // gross value
-  appointments Appointment[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id              String          @id @default(uuid())
+  name            String
+  category        ServiceCategory @default(MANICURE)
+  durationMinutes Int             @default(45)
+  description     String?
+  price           Float // gross value
+  active          Boolean         @default(true)
+  appointments    Appointment[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 }
 
 model Appointment {

@@ -3,16 +3,21 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CalendarDays, ReceiptText, SlidersHorizontal } from 'lucide-react';
+import { CalendarDays, Sparkles, Users, UserCircle2, ReceiptText } from 'lucide-react';
 import { Role } from '@prisma/client';
 import { cn } from '@/lib/utils';
 
 interface DashboardNavProps {
   role: Role;
+  professionalId?: string | null;
   mobile?: boolean;
 }
 
-export default function DashboardNav({ role, mobile = false }: DashboardNavProps) {
+export default function DashboardNav({
+  role,
+  professionalId,
+  mobile = false,
+}: DashboardNavProps) {
   const pathname = usePathname();
 
   const items = [
@@ -24,17 +29,38 @@ export default function DashboardNav({ role, mobile = false }: DashboardNavProps
       exact: true,
     },
     {
+      href: '/dashboard/services',
+      label: 'Serviços',
+      icon: Sparkles,
+      visible: true,
+      exact: false,
+    },
+    ...(role === 'ADMIN'
+      ? [
+          {
+            href: '/dashboard/team',
+            label: 'Equipe',
+            icon: Users,
+            visible: true,
+            exact: false,
+          },
+        ]
+      : role === 'PROFESSIONAL' && professionalId
+        ? [
+            {
+              href: `/dashboard/team/${professionalId}`,
+              label: 'Meu Perfil & IR',
+              icon: UserCircle2,
+              visible: true,
+              exact: false,
+            },
+          ]
+        : []),
+    {
       href: '/dashboard/billing',
       label: 'Financeiro',
       icon: ReceiptText,
       visible: role !== 'CUSTOMER',
-      exact: false,
-    },
-    {
-      href: '/dashboard/settings',
-      label: 'Equipe & Serviços',
-      icon: SlidersHorizontal,
-      visible: role === 'ADMIN',
       exact: false,
     },
   ].filter((item) => item.visible);
@@ -43,7 +69,7 @@ export default function DashboardNav({ role, mobile = false }: DashboardNavProps
     return (
       <nav
         aria-label="Navegação principal mobile"
-        className="md:hidden border-t border-border bg-card/95 px-4 py-2 flex items-center justify-around gap-2"
+        className="md:hidden border-t border-border bg-card/95 px-3 py-2 flex items-center justify-around gap-1 overflow-x-auto"
       >
         {items.map((item) => {
           const Icon = item.icon;
@@ -57,7 +83,7 @@ export default function DashboardNav({ role, mobile = false }: DashboardNavProps
               href={item.href}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition-colors',
                 active
                   ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground hover:bg-secondary'

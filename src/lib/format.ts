@@ -84,3 +84,20 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   DEBIT_CARD: 'Cartão de Débito',
   CASH: 'Dinheiro',
 };
+
+export const SPECIALTY_LABELS: Record<string, string> = {
+  MANICURE: 'Manicure',
+  HAIRDRESSER: 'Cabeleireira',
+  DEPILATION: 'Depilação',
+};
+
+export function getSpecialtyBadgeClass(type: string): string {
+  if (type === 'MANICURE') {
+    return 'bg-manicure-bg text-manicure-fg border-manicure-border';
+  }
+  if (type === 'DEPILATION') {
+    return 'bg-depilation-bg text-depilation-fg border-depilation-border';
+  }
+  return 'bg-hair-bg text-hair-fg border-hair-border';
+}
+

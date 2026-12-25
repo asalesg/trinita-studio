@@ -17,10 +17,51 @@ describe('Schedule Slice Server Actions', () => {
   });
 
   describe('getAppointments', () => {
-    it('should query appointments within a date boundaries', async () => {
-      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as any);
-      await getAppointments('2026-05-30');
-      expect(db.appointment.findMany).toHaveBeenCalled();
+    it('should strip clientPhone and clientName when accessed by CUSTOMER visitor', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-c',
+        username: 'cliente',
+        name: 'Visitante',
+        role: 'CUSTOMER',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-1',
+          clientName: 'Alice Ribeiro',
+          clientPhone: '(11) 98888-1111',
+          professionalId: 'p1',
+        },
+      ] as any);
+
+      const res = await getAppointments('2026-12-25');
+      expect(res).toHaveLength(1);
+      expect(res[0].clientPhone).toBe('');
+      expect(res[0].clientName).toBe('Horário Reservado');
+    });
+
+    it('should return full client details for ADMIN', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-a',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-1',
+          clientName: 'Alice Ribeiro',
+          clientPhone: '(11) 98888-1111',
+          professionalId: 'p1',
+        },
+      ] as any);
+
+      const res = await getAppointments('2026-12-25');
+      expect(res[0].clientPhone).toBe('(11) 98888-1111');
+      expect(res[0].clientName).toBe('Alice Ribeiro');
     });
   });
 

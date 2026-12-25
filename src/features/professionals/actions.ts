@@ -1,26 +1,513 @@
-'use strict';
 'use server';
 
 import { db } from '@/lib/db';
 import { getSession } from '@/features/auth/actions';
-import { ProfessionalType } from '@prisma/client';
+import { ProfessionalType, ServiceCategory } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
+
+const SPECIALTY_ORDER: Record<ProfessionalType, number> = {
+  MANICURE: 0,
+  HAIRDRESSER: 1,
+  DEPILATION: 2,
+};
+
+const SPECIALTY_LABEL: Record<ProfessionalType, string> = {
+  MANICURE: 'Manicure',
+  HAIRDRESSER: 'Cabeleireira',
+  DEPILATION: 'Depilação',
+};
+
+const MONTH_LABELS = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+function slugifyFirstName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .split(/\s+/)[0]
+    .replace(/[^a-z0-9]/g, '');
+}
 
 export async function getProfessionals() {
   try {
     const list = await db.professional.findMany({
+      where: { active: true },
       orderBy: { name: 'asc' },
     });
 
-    // Custom sort to ensure MANICURES come first, then HAIRDRESSERS
     return list.sort((a, b) => {
-      if (a.type === 'MANICURE' && b.type !== 'MANICURE') return -1;
-      if (a.type !== 'MANICURE' && b.type === 'MANICURE') return 1;
-      return 0;
+      const diff = (SPECIALTY_ORDER[a.type] ?? 9) - (SPECIALTY_ORDER[b.type] ?? 9);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, 'pt-BR');
     });
   } catch (error) {
     console.error('Error fetching professionals:', error);
     return [];
+  }
+}
+
+export interface ProfessionalTeamSummary {
+  id: string;
+  name: string;
+  type: ProfessionalType;
+  phone: string | null;
+  email: string | null;
+  document: string | null;
+  pixKey: string | null;
+  bio: string | null;
+  commissionRate: number;
+  active: boolean;
+  joinedAt: string;
+  username: string | null;
+  monthGross: number;
+  monthCommission: number;
+  monthCount: number;
+  pendingCommission: number;
+}
+
+export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSummary[]> {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return [];
+  }
+
+  try {
+    const now = new Date();
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+    }).format(now);
+    const [year, month] = todayStr.split('-').map(Number);
+    const mStr = String(month).padStart(2, '0');
+    const monthStart = new Date(`${year}-${mStr}-01T00:00:00.000-03:00`);
+    const monthEnd = new Date(`${todayStr}T23:59:59.999-03:00`);
+
+    const professionals = await db.professional.findMany({
+      include: {
+        user: true,
+        appointments: {
+          where: {
+            status: 'CONFIRMED',
+          },
+          select: {
+            date: true,
+            pricePaid: true,
+            payoutStatus: true,
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    const sorted = professionals.sort((a, b) => {
+      const diff = (SPECIALTY_ORDER[a.type] ?? 9) - (SPECIALTY_ORDER[b.type] ?? 9);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+
+    return sorted.map((p) => {
+      const rate = p.commissionRate ?? 0.6;
+      const monthApps = p.appointments.filter(
+        (a) => a.date >= monthStart && a.date <= monthEnd
+      );
+      const monthGross = monthApps.reduce((acc, cur) => acc + cur.pricePaid, 0);
+      const pendingCommission = p.appointments
+        .filter((a) => a.payoutStatus === 'UNSETTLED')
+        .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+
+      return {
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        phone: p.phone,
+        email: p.email,
+        document: p.document,
+        pixKey: p.pixKey,
+        bio: p.bio,
+        commissionRate: rate,
+        active: p.active,
+        joinedAt: p.joinedAt.toISOString(),
+        username: p.user?.username ?? null,
+        monthGross,
+        monthCommission: monthGross * rate,
+        monthCount: monthApps.length,
+        pendingCommission,
+      };
+    });
+  } catch (error) {
+    console.error('Error fetching team summary:', error);
+    return [];
+  }
+}
+
+export interface ProfessionalInputExtra {
+  phone?: string;
+  email?: string;
+  document?: string;
+  pixKey?: string;
+  bio?: string;
+  commissionRate?: number;
+}
+
+export async function createProfessional(
+  name: string,
+  type: ProfessionalType,
+  extra?: ProfessionalInputExtra
+) {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradores podem cadastrar profissionais.',
+    };
+  }
+
+  if (!name.trim()) {
+    return { success: false, error: 'O nome da profissional é obrigatório.' };
+  }
+
+  try {
+    const rate =
+      extra?.commissionRate && extra.commissionRate > 0 && extra.commissionRate <= 1
+        ? extra.commissionRate
+        : 0.6;
+
+    const newProfessional = await db.professional.create({
+      data: {
+        name: name.trim(),
+        type,
+        phone: extra?.phone?.trim() || null,
+        email: extra?.email?.trim() || null,
+        document: extra?.document?.trim() || null,
+        pixKey: extra?.pixKey?.trim() || null,
+        bio: extra?.bio?.trim() || null,
+        commissionRate: rate,
+      },
+    });
+
+    const baseSlug = slugifyFirstName(name) || 'prof';
+    const username = `${baseSlug}${Math.floor(100 + Math.random() * 900)}`;
+
+    await db.user.create({
+      data: {
+        username,
+        name: `${name.trim()} (${SPECIALTY_LABEL[type]})`,
+        role: 'PROFESSIONAL',
+        professionalId: newProfessional.id,
+      },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/team');
+    return { success: true, professional: newProfessional, username };
+  } catch (error) {
+    console.error('Error creating professional:', error);
+    return { success: false, error: 'Erro ao cadastrar profissional.' };
+  }
+}
+
+export async function updateProfessional(
+  id: string,
+  data: {
+    name: string;
+    type: ProfessionalType;
+    phone?: string;
+    email?: string;
+    document?: string;
+    pixKey?: string;
+    bio?: string;
+    commissionRate?: number;
+    active?: boolean;
+  }
+) {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradoras podem editar o cadastro.',
+    };
+  }
+
+  if (!data.name.trim()) {
+    return { success: false, error: 'O nome da profissional é obrigatório.' };
+  }
+
+  try {
+    const rate =
+      data.commissionRate && data.commissionRate > 0 && data.commissionRate <= 1
+        ? data.commissionRate
+        : 0.6;
+
+    const updated = await db.professional.update({
+      where: { id },
+      data: {
+        name: data.name.trim(),
+        type: data.type,
+        phone: data.phone?.trim() || null,
+        email: data.email?.trim() || null,
+        document: data.document?.trim() || null,
+        pixKey: data.pixKey?.trim() || null,
+        bio: data.bio?.trim() || null,
+        commissionRate: rate,
+        ...(typeof data.active === 'boolean' ? { active: data.active } : {}),
+      },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/team');
+    revalidatePath(`/dashboard/team/${id}`);
+    return { success: true, professional: updated };
+  } catch (error) {
+    console.error('Error updating professional:', error);
+    return { success: false, error: 'Erro ao atualizar perfil da profissional.' };
+  }
+}
+
+export interface HorizonMetrics {
+  gross: number;
+  commission: number;
+  salon: number;
+  count: number;
+}
+
+export interface MonthlyIRRow {
+  monthIndex: number;
+  monthLabel: string;
+  count: number;
+  gross: number;
+  commission: number;
+  settledCommission: number;
+  pendingCommission: number;
+}
+
+export interface ProfessionalProfileReport {
+  professional: {
+    id: string;
+    name: string;
+    type: ProfessionalType;
+    phone: string | null;
+    email: string | null;
+    document: string | null;
+    pixKey: string | null;
+    bio: string | null;
+    commissionRate: number;
+    active: boolean;
+    joinedAt: string;
+    username: string | null;
+  };
+  selectedYear: number;
+  availableYears: number[];
+  horizons: {
+    lastWeek: HorizonMetrics;
+    lastMonth: HorizonMetrics;
+    lastQuarter: HorizonMetrics;
+    annual: HorizonMetrics & {
+      settledCommission: number;
+      pendingCommission: number;
+    };
+  };
+  monthlyBreakdown: MonthlyIRRow[];
+  recentAppointments: {
+    id: string;
+    date: string;
+    clientName: string;
+    serviceName: string;
+    grossPrice: number;
+    commission: number;
+    payoutStatus: string;
+    paymentMethod: string | null;
+  }[];
+}
+
+export async function getProfessionalProfileReport(
+  professionalId: string,
+  requestedYear?: number
+): Promise<{ success: boolean; data?: ProfessionalProfileReport; error?: string }> {
+  const session = await getSession();
+  if (!session) {
+    return { success: false, error: 'Não autenticado.' };
+  }
+
+  const canAccess =
+    session.role === 'ADMIN' ||
+    (session.role === 'PROFESSIONAL' && session.professionalId === professionalId);
+
+  if (!canAccess) {
+    return { success: false, error: 'Acesso restrito ao perfil desta profissional.' };
+  }
+
+  try {
+    const prof = await db.professional.findUnique({
+      where: { id: professionalId },
+      include: {
+        user: true,
+        appointments: {
+          where: { status: 'CONFIRMED' },
+          include: { service: true },
+          orderBy: { date: 'desc' },
+        },
+      },
+    });
+
+    if (!prof) {
+      return { success: false, error: 'Profissional não encontrada.' };
+    }
+
+    const rate = prof.commissionRate ?? 0.6;
+    const now = new Date();
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+    }).format(now);
+    const [curYear, curMonth, curDay] = todayStr.split('-').map(Number);
+    const endToday = new Date(`${todayStr}T23:59:59.999-03:00`);
+
+    const makeStartOffsetDays = (days: number) => {
+      const d = new Date(curYear, curMonth - 1, curDay - days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return new Date(`${y}-${m}-${day}T00:00:00.000-03:00`);
+    };
+
+    const startWeek = makeStartOffsetDays(7);
+    const startMonth = makeStartOffsetDays(30);
+    const startQuarter = makeStartOffsetDays(90);
+
+    const summarize = (items: typeof prof.appointments): HorizonMetrics => {
+      const gross = items.reduce((acc, cur) => acc + cur.pricePaid, 0);
+      return {
+        gross,
+        commission: gross * rate,
+        salon: gross * (1 - rate),
+        count: items.length,
+      };
+    };
+
+    const yearsSet = new Set<number>([curYear]);
+    prof.appointments.forEach((app) => {
+      const y = Number(
+        new Intl.DateTimeFormat('en-CA', {
+          year: 'numeric',
+          timeZone: 'America/Sao_Paulo',
+        }).format(app.date)
+      );
+      if (!isNaN(y)) yearsSet.add(y);
+    });
+    const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
+    const selectedYear =
+      requestedYear && yearsSet.has(requestedYear) ? requestedYear : curYear;
+
+    const yearStart = new Date(`${selectedYear}-01-01T00:00:00.000-03:00`);
+    const yearEnd = new Date(`${selectedYear}-12-31T23:59:59.999-03:00`);
+
+    const weekApps = prof.appointments.filter(
+      (a) => a.date >= startWeek && a.date <= endToday
+    );
+    const monthApps = prof.appointments.filter(
+      (a) => a.date >= startMonth && a.date <= endToday
+    );
+    const quarterApps = prof.appointments.filter(
+      (a) => a.date >= startQuarter && a.date <= endToday
+    );
+    const yearApps = prof.appointments.filter(
+      (a) => a.date >= yearStart && a.date <= yearEnd
+    );
+
+    const annualBase = summarize(yearApps);
+    const annualSettled = yearApps
+      .filter((a) => a.payoutStatus === 'SETTLED')
+      .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+    const annualPending = yearApps
+      .filter((a) => a.payoutStatus === 'UNSETTLED')
+      .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+
+    const monthlyBreakdown: MonthlyIRRow[] = MONTH_LABELS.map((label, idx) => {
+      const mApps = yearApps.filter((a) => {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          month: '2-digit',
+          timeZone: 'America/Sao_Paulo',
+        }).format(a.date);
+        return Number(parts) === idx + 1;
+      });
+      const gross = mApps.reduce((acc, cur) => acc + cur.pricePaid, 0);
+      const settledCommission = mApps
+        .filter((a) => a.payoutStatus === 'SETTLED')
+        .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+      const pendingCommission = mApps
+        .filter((a) => a.payoutStatus === 'UNSETTLED')
+        .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+
+      return {
+        monthIndex: idx,
+        monthLabel: label,
+        count: mApps.length,
+        gross,
+        commission: gross * rate,
+        settledCommission,
+        pendingCommission,
+      };
+    });
+
+    const recentAppointments = prof.appointments.slice(0, 15).map((a) => ({
+      id: a.id,
+      date: a.date.toISOString(),
+      clientName: a.clientName,
+      serviceName: a.service.name,
+      grossPrice: a.pricePaid,
+      commission: a.pricePaid * rate,
+      payoutStatus: a.payoutStatus,
+      paymentMethod: a.paymentMethod,
+    }));
+
+    return {
+      success: true,
+      data: {
+        professional: {
+          id: prof.id,
+          name: prof.name,
+          type: prof.type,
+          phone: prof.phone,
+          email: prof.email,
+          document: prof.document,
+          pixKey: prof.pixKey,
+          bio: prof.bio,
+          commissionRate: rate,
+          active: prof.active,
+          joinedAt: prof.joinedAt.toISOString(),
+          username: prof.user?.username ?? null,
+        },
+        selectedYear,
+        availableYears,
+        horizons: {
+          lastWeek: summarize(weekApps),
+          lastMonth: summarize(monthApps),
+          lastQuarter: summarize(quarterApps),
+          annual: {
+            ...annualBase,
+            settledCommission: annualSettled,
+            pendingCommission: annualPending,
+          },
+        },
+        monthlyBreakdown,
+        recentAppointments,
+      },
+    };
+  } catch (error) {
+    console.error('Error building professional profile report:', error);
+    return { success: false, error: 'Erro ao carregar dados financeiros do perfil.' };
   }
 }
 
@@ -35,44 +522,21 @@ export async function getServices() {
   }
 }
 
-export async function createProfessional(name: string, type: ProfessionalType) {
+export async function createService(
+  name: string,
+  price: number,
+  extra?: {
+    category?: ServiceCategory;
+    durationMinutes?: number;
+    description?: string;
+  }
+) {
   const session = await getSession();
   if (!session || session.role !== 'ADMIN') {
-    return { success: false, error: 'Não autorizado. Apenas administradores podem cadastrar profissionais.' };
-  }
-
-  if (!name.trim()) {
-    return { success: false, error: 'O nome do profissional é obrigatório.' };
-  }
-
-  try {
-    const newProfessional = await db.professional.create({
-      data: { name, type },
-    });
-
-    // Automatically create a user for this professional with role PROFESSIONAL and random/simple username
-    const username = name.toLowerCase().split(' ')[0] + Math.floor(Math.random() * 1000);
-    await db.user.create({
-      data: {
-        username,
-        name: `${name} (${type === 'MANICURE' ? 'Manicure' : 'Cabeleireira'})`,
-        role: 'PROFESSIONAL',
-        professionalId: newProfessional.id,
-      },
-    });
-
-    revalidatePath('/dashboard');
-    return { success: true, professional: newProfessional, username };
-  } catch (error) {
-    console.error('Error creating professional:', error);
-    return { success: false, error: 'Erro ao cadastrar profissional.' };
-  }
-}
-
-export async function createService(name: string, price: number) {
-  const session = await getSession();
-  if (!session || session.role !== 'ADMIN') {
-    return { success: false, error: 'Não autorizado. Apenas administradores podem cadastrar serviços.' };
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradores podem cadastrar serviços.',
+    };
   }
 
   if (!name.trim()) {
@@ -85,13 +549,71 @@ export async function createService(name: string, price: number) {
 
   try {
     const newService = await db.service.create({
-      data: { name, price },
+      data: {
+        name: name.trim(),
+        price,
+        category: extra?.category || 'MANICURE',
+        durationMinutes: extra?.durationMinutes || 45,
+        description: extra?.description?.trim() || null,
+      },
     });
 
     revalidatePath('/dashboard');
+    revalidatePath('/dashboard/services');
+    revalidatePath('/dashboard/billing');
     return { success: true, service: newService };
   } catch (error) {
     console.error('Error creating service:', error);
     return { success: false, error: 'Erro ao cadastrar serviço.' };
+  }
+}
+
+export async function updateService(
+  id: string,
+  data: {
+    name: string;
+    price: number;
+    category: ServiceCategory;
+    durationMinutes?: number;
+    description?: string;
+    active?: boolean;
+  }
+) {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradoras podem editar serviços.',
+    };
+  }
+
+  if (!data.name.trim()) {
+    return { success: false, error: 'O nome do serviço é obrigatório.' };
+  }
+
+  if (data.price <= 0) {
+    return { success: false, error: 'O valor do serviço deve ser maior que zero.' };
+  }
+
+  try {
+    const updated = await db.service.update({
+      where: { id },
+      data: {
+        name: data.name.trim(),
+        price: data.price,
+        category: data.category,
+        durationMinutes: data.durationMinutes || 45,
+        description: data.description?.trim() || null,
+        ...(typeof data.active === 'boolean' ? { active: data.active } : {}),
+      },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/services');
+    revalidatePath('/dashboard/billing');
+    return { success: true, service: updated };
+  } catch (error) {
+    console.error('Error updating service:', error);
+    return { success: false, error: 'Erro ao atualizar serviço.' };
   }
 }
