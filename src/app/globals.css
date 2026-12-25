@@ -37,6 +37,12 @@
   --color-depilation-bg: var(--depilation-bg);
   --color-depilation-fg: var(--depilation-fg);
   --color-depilation-border: var(--depilation-border);
+  --color-manicure-col: var(--manicure-col);
+  --color-manicure-head: var(--manicure-head);
+  --color-hair-col: var(--hair-col);
+  --color-hair-head: var(--hair-head);
+  --color-depilation-col: var(--depilation-col);
+  --color-depilation-head: var(--depilation-head);
   --color-confirmed-bg: var(--confirmed-bg);
   --color-confirmed-fg: var(--confirmed-fg);
   --color-confirmed-border: var(--confirmed-border);
@@ -73,17 +79,23 @@
   --ring: #235347;
   --radius: 0.75rem;
 
-  --manicure-bg: #FDF2F5;
+  --manicure-bg: #FCEAF0;
   --manicure-fg: #9D3B5B;
-  --manicure-border: #F2CCD8;
+  --manicure-border: #F0C2D1;
+  --manicure-col: #FFF8FA;
+  --manicure-head: #FDF0F4;
 
-  --hair-bg: #F0F5FA;
+  --hair-bg: #E8F1FA;
   --hair-fg: #2B5478;
-  --hair-border: #C9DCEE;
+  --hair-border: #C2D8EE;
+  --hair-col: #F7FAFE;
+  --hair-head: #EDF4FC;
 
-  --depilation-bg: #F6F1FA;
+  --depilation-bg: #F2EAF9;
   --depilation-fg: #5E3A78;
-  --depilation-border: #DECDEE;
+  --depilation-border: #D9C4EC;
+  --depilation-col: #FAF8FE;
+  --depilation-head: #F3EEFB;
 
   --confirmed-bg: #ECF8F3;
   --confirmed-fg: #1B6B4F;
@@ -115,17 +127,23 @@
   --input: #323736;
   --ring: #5AA892;
 
-  --manicure-bg: #2A1920;
+  --manicure-bg: #2E1A22;
   --manicure-fg: #F2A8C0;
-  --manicure-border: #4D2837;
+  --manicure-border: #522A3A;
+  --manicure-col: #1D171A;
+  --manicure-head: #251B20;
 
-  --hair-bg: #17232E;
+  --hair-bg: #182633;
   --hair-fg: #9EC5E6;
-  --hair-border: #283E52;
+  --hair-border: #2A4257;
+  --hair-col: #161C21;
+  --hair-head: #1B232B;
 
-  --depilation-bg: #231A2B;
+  --depilation-bg: #261B30;
   --depilation-fg: #CFAEE8;
-  --depilation-border: #3F2E4F;
+  --depilation-border: #433054;
+  --depilation-col: #1A1720;
+  --depilation-head: #211C29;
 
   --confirmed-bg: #142821;
   --confirmed-fg: #82D6B8;

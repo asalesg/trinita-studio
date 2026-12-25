@@ -48,7 +48,7 @@ export default async function DashboardLayout({ children }: DashboardLayoutProps
       </a>
 
       <header className="sticky top-0 z-50 border-b border-border bg-card/95 backdrop-blur-sm transition-colors duration-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link
             href="/dashboard"
             className="flex items-center gap-2.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
@@ -102,7 +102,7 @@ export default async function DashboardLayout({ children }: DashboardLayoutProps
         <DashboardNav role={session.role} professionalId={session.professionalId} mobile />
       </header>
 
-      <main id="main-content" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main id="main-content" className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {children}
       </main>
     </div>

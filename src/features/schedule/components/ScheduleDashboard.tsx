@@ -1,15 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Calendar } from '@/components/ui/calendar';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -84,9 +76,11 @@ interface AppointmentWithRelations extends Appointment {
 }
 
 const TIME_SLOTS = [
+  '07:00', '07:30',
   '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
   '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-  '16:00', '16:30', '17:00', '17:30',
+  '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30',
+  '20:00', '20:30', '21:00', '21:30', '22:00',
 ];
 
 export default function ScheduleDashboard({
@@ -300,12 +294,58 @@ export default function ScheduleDashboard({
 
   const getAppointmentStyle = (app: AppointmentWithRelations) => {
     if (isReadOnly) {
-      return 'bg-secondary/75 border-border text-muted-foreground';
+      return 'bg-card/90 border-border text-muted-foreground';
     }
     if (app.status === 'CONFIRMED') {
-      return 'bg-confirmed-bg border-confirmed-border text-confirmed-fg';
+      return 'bg-confirmed-bg border-confirmed-border text-confirmed-fg shadow-2xs';
     }
-    return getSpecialtyBadgeClass(app.professional.type);
+    return cn(getSpecialtyBadgeClass(app.professional.type), 'shadow-2xs');
+  };
+
+  const getAreaHeadClass = (type: ProfessionalType) => {
+    if (type === 'MANICURE') return 'bg-manicure-head text-manicure-fg';
+    if (type === 'DEPILATION') return 'bg-depilation-head text-depilation-fg';
+    return 'bg-hair-head text-hair-fg';
+  };
+
+  const getAreaCellClass = (type: ProfessionalType) => {
+    if (type === 'MANICURE') return 'bg-manicure-col';
+    if (type === 'DEPILATION') return 'bg-depilation-col';
+    return 'bg-hair-col';
+  };
+
+  const getAreaSlotHoverClass = (type: ProfessionalType) => {
+    if (type === 'MANICURE') return 'hover:bg-manicure-head';
+    if (type === 'DEPILATION') return 'hover:bg-depilation-head';
+    return 'hover:bg-hair-head';
+  };
+
+  const areaGroups = useMemo(() => {
+    const groups: { type: ProfessionalType; label: string; count: number }[] = [];
+    const pluralLabels: Record<ProfessionalType, string> = {
+      MANICURE: 'Manicure',
+      HAIRDRESSER: 'Cabeleireira',
+      DEPILATION: 'Depilação',
+    };
+    displayedProfessionals.forEach((prof) => {
+      const last = groups[groups.length - 1];
+      if (last && last.type === prof.type) {
+        last.count += 1;
+      } else {
+        groups.push({
+          type: prof.type,
+          label: pluralLabels[prof.type],
+          count: 1,
+        });
+      }
+    });
+    return groups;
+  }, [displayedProfessionals]);
+
+  const isLastInAreaGroup = (index: number) => {
+    const current = displayedProfessionals[index];
+    const next = displayedProfessionals[index + 1];
+    return Boolean(next && current && next.type !== current.type);
   };
 
   return (
@@ -388,9 +428,9 @@ export default function ScheduleDashboard({
         </div>
       )}
 
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
+      <div className="flex flex-col lg:flex-row gap-5 items-start">
         {/* LEFT RAIL: Calendar + Daily Summary */}
-        <aside className="w-full lg:w-72 shrink-0 space-y-4">
+        <aside className="w-full lg:w-64 shrink-0 space-y-4">
           <div className="rounded-2xl border border-border bg-card p-3 flex justify-center">
             <Calendar
               mode="single"
@@ -628,115 +668,196 @@ export default function ScheduleDashboard({
               </div>
             ) : displayedProfessionals.length === 0 ? (
               <div className="flex items-center justify-center h-80 text-sm text-muted-foreground">
-                Nenhuma profissional cadastrada.
+                Nenhuma profissional cadastrada neste filtro.
               </div>
             ) : (
-              <div className="overflow-x-auto max-h-[680px] overflow-y-auto">
-                <Table className="border-collapse">
-                  <TableHeader className="bg-secondary/60 sticky top-0 z-10 backdrop-blur-sm">
-                    <TableRow className="border-b border-border hover:bg-transparent">
-                      <TableHead className="w-20 text-center font-semibold text-xs text-muted-foreground border-r border-border py-3.5">
-                        Horário
-                      </TableHead>
-                      {displayedProfessionals.map((prof) => (
-                        <TableHead
-                          key={prof.id}
-                          className="text-center border-r last:border-r-0 border-border py-3.5 min-w-[132px]"
-                        >
-                          <div className="flex flex-col items-center gap-1">
-                            <span className="text-sm font-semibold text-foreground">
-                              {prof.name}
-                            </span>
-                            <span
-                              className={cn(
-                                'text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
-                                getSpecialtyBadgeClass(prof.type)
-                              )}
-                            >
-                              {SPECIALTY_LABELS[prof.type]}
-                            </span>
-                          </div>
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {TIME_SLOTS.map((slot) => (
-                      <TableRow key={slot} className="border-b border-border/70 hover:bg-transparent">
-                        <TableCell className="text-center font-medium text-xs tabular-nums text-muted-foreground border-r border-border py-3 select-none">
-                          {slot}
-                        </TableCell>
-                        {displayedProfessionals.map((prof) => {
-                          const appointment = getAppointmentForSlot(slot, prof.id);
+              <div className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-13rem)] min-h-[480px]">
+                <table
+                  className="w-full table-fixed border-collapse text-sm"
+                  style={{
+                    minWidth:
+                      displayedProfessionals.length > 7
+                        ? `${displayedProfessionals.length * 124 + 64}px`
+                        : undefined,
+                  }}
+                >
+                  <colgroup>
+                    <col className="w-16" />
+                    {displayedProfessionals.map((prof) => (
+                      <col key={prof.id} />
+                    ))}
+                  </colgroup>
 
-                          return (
-                            <TableCell
-                              key={prof.id}
-                              className="border-r last:border-r-0 border-border/70 p-1.5 align-top"
+                  <thead className="sticky top-0 z-10 shadow-2xs">
+                    {/* Row 1: Grouped Area Banner */}
+                    <tr className="border-b border-border/80">
+                      <th
+                        scope="col"
+                        className="bg-secondary/95 text-[11px] font-semibold text-muted-foreground text-center py-1.5 px-1 border-r border-border"
+                      >
+                        Área
+                      </th>
+                      {areaGroups.map((group, gIdx) => {
+                        const isLastGroup = gIdx === areaGroups.length - 1;
+                        return (
+                          <th
+                            key={`${group.type}-${gIdx}`}
+                            scope="colgroup"
+                            colSpan={group.count}
+                            className={cn(
+                              'py-1.5 px-2 text-center text-[11px] font-semibold tracking-wide uppercase',
+                              getAreaHeadClass(group.type),
+                              !isLastGroup && 'border-r-2 border-r-border'
+                            )}
+                          >
+                            {group.label}
+                          </th>
+                        );
+                      })}
+                    </tr>
+
+                    {/* Row 2: Individual Professional Headers */}
+                    <tr className="border-b border-border">
+                      <th
+                        scope="col"
+                        className="bg-secondary/95 text-center font-semibold text-xs text-muted-foreground border-r border-border py-2.5 px-1"
+                      >
+                        Hora
+                      </th>
+                      {displayedProfessionals.map((prof, idx) => {
+                        const areaDivider = isLastInAreaGroup(idx);
+                        return (
+                          <th
+                            key={prof.id}
+                            scope="col"
+                            className={cn(
+                              'text-center py-2.5 px-2 border-r last:border-r-0 border-border/75',
+                              getAreaHeadClass(prof.type),
+                              areaDivider && 'border-r-2 border-r-border'
+                            )}
+                          >
+                            <div
+                              className="text-xs sm:text-sm font-semibold text-foreground truncate"
+                              title={prof.name}
                             >
-                              {appointment ? (
-                                isReadOnly ? (
+                              {prof.name}
+                            </div>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {TIME_SLOTS.map((slot) => {
+                      const rowHasBooking = displayedProfessionals.some((prof) =>
+                        Boolean(getAppointmentForSlot(slot, prof.id))
+                      );
+
+                      return (
+                        <tr key={slot} className="border-b last:border-b-0 border-border/55">
+                          <td
+                            className={cn(
+                              'bg-card text-center font-medium text-[11px] tabular-nums text-muted-foreground border-r border-border px-1 select-none align-middle',
+                              rowHasBooking ? 'py-2' : 'py-0.5'
+                            )}
+                          >
+                            {slot}
+                          </td>
+                          {displayedProfessionals.map((prof, idx) => {
+                            const appointment = getAppointmentForSlot(slot, prof.id);
+                            const areaDivider = isLastInAreaGroup(idx);
+
+                            return (
+                              <td
+                                key={prof.id}
+                                className={cn(
+                                  'border-r last:border-r-0 border-border/55 align-middle',
+                                  rowHasBooking ? 'p-1' : 'px-1 py-0.5',
+                                  getAreaCellClass(prof.type),
+                                  areaDivider && 'border-r-2 border-r-border'
+                                )}
+                              >
+                                {appointment ? (
+                                  isReadOnly ? (
+                                    <div
+                                      className={cn(
+                                        'w-full text-left px-2 py-1.5 rounded-lg border select-none min-w-0',
+                                        getAppointmentStyle(appointment)
+                                      )}
+                                    >
+                                      <div className="flex items-center gap-1 text-xs font-semibold min-w-0">
+                                        <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                        <span className="truncate">Ocupado</span>
+                                      </div>
+                                      <div className="text-[11px] opacity-80 truncate mt-0.5">
+                                        Indisponível
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCellClick(slot, prof.id)}
+                                      title={`${appointment.clientName} — ${appointment.service.name}`}
+                                      className={cn(
+                                        'w-full text-left px-2 py-1.5 rounded-lg border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0',
+                                        getAppointmentStyle(appointment)
+                                      )}
+                                    >
+                                      <div className="flex items-center justify-between gap-1 min-w-0">
+                                        <span className="font-semibold text-xs truncate">
+                                          {appointment.clientName}
+                                        </span>
+                                        {appointment.status === 'CONFIRMED' && (
+                                          <Check
+                                            className="h-3.5 w-3.5 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] opacity-90 truncate mt-0.5 flex items-center gap-1 min-w-0">
+                                        <Scissors
+                                          className="h-3 w-3 shrink-0 opacity-75"
+                                          aria-hidden="true"
+                                        />
+                                        <span className="truncate">{appointment.service.name}</span>
+                                      </div>
+                                    </button>
+                                  )
+                                ) : isReadOnly ? (
                                   <div
                                     className={cn(
-                                      'w-full text-left p-2.5 rounded-xl border select-none',
-                                      getAppointmentStyle(appointment)
+                                      'w-full rounded-md flex items-center justify-center text-[10px] text-confirmed-fg/70 font-medium select-none',
+                                      rowHasBooking ? 'h-11' : 'h-5'
                                     )}
                                   >
-                                    <div className="flex items-center gap-1.5 text-xs font-semibold">
-                                      <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                      <span className="truncate">Ocupado</span>
-                                    </div>
-                                    <div className="text-[11px] opacity-80 truncate mt-0.5">
-                                      Indisponível
-                                    </div>
+                                    Livre
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => handleCellClick(slot, prof.id)}
+                                    aria-label={`Agendar ${prof.name} às ${slot}`}
                                     className={cn(
-                                      'w-full text-left p-2.5 rounded-xl border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                      getAppointmentStyle(appointment)
+                                      'w-full rounded-md flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group',
+                                      rowHasBooking ? 'h-11' : 'h-5',
+                                      getAreaSlotHoverClass(prof.type)
                                     )}
                                   >
-                                    <div className="flex items-center justify-between gap-1.5">
-                                      <span className="font-semibold text-xs truncate">
-                                        {appointment.clientName}
-                                      </span>
-                                      {appointment.status === 'CONFIRMED' && (
-                                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                      )}
-                                    </div>
-                                    <div className="text-[11px] opacity-90 truncate mt-0.5 flex items-center gap-1">
-                                      <Scissors className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
-                                      <span className="truncate">{appointment.service.name}</span>
-                                    </div>
+                                    <Plus
+                                      className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+                                      aria-hidden="true"
+                                    />
                                   </button>
-                                )
-                              ) : isReadOnly ? (
-                                <div className="w-full h-12 rounded-xl flex items-center justify-center text-[11px] text-confirmed-fg/80 font-medium select-none">
-                                  Livre
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCellClick(slot, prof.id)}
-                                  aria-label={`Agendar ${prof.name} às ${slot}`}
-                                  className="w-full h-12 rounded-xl flex items-center justify-center transition-colors hover:bg-accent/55 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group"
-                                >
-                                  <Plus
-                                    className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
-                                    aria-hidden="true"
-                                  />
-                                </button>
-                              )}
-                            </TableCell>
-                          );
-                        })}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
