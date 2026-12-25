@@ -6,6 +6,7 @@ import { UserSession } from '@/features/auth/actions';
 import {
   createService,
   updateService,
+  removeOrRestoreService,
   getServices,
 } from '@/features/professionals/actions';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Plus, Search, Clock, Pencil, CheckCircle2, Sparkles } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Clock,
+  Pencil,
+  Trash2,
+  RotateCcw,
+  CheckCircle2,
+  Sparkles,
+  Archive,
+} from 'lucide-react';
 import {
   formatCurrency,
   getSpecialtyBadgeClass,
@@ -54,8 +65,11 @@ export default function ServicesCatalog({
 }: ServicesCatalogProps) {
   const [services, setServices] = useState<Service[]>(initialServices);
   const [categoryFilter, setCategoryFilter] = useState<FilterCategory>('ALL');
+  const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   // Dialog state (Create or Edit)
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -65,16 +79,24 @@ export default function ServicesCatalog({
   const [price, setPrice] = useState('');
   const [durationMinutes, setDurationMinutes] = useState('45');
   const [description, setDescription] = useState('');
-  const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isAdmin = session.role === 'ADMIN';
   const isVisitor = session.role === 'CUSTOMER';
 
+  const archivedCount = useMemo(
+    () => services.filter((s) => !s.active).length,
+    [services]
+  );
+
   const visibleServices = useMemo(() => {
     return services.filter((s) => {
-      if (!isAdmin && !s.active) return false;
+      if (isAdmin) {
+        if (showArchived ? s.active : !s.active) return false;
+      } else if (!s.active) {
+        return false;
+      }
       if (categoryFilter !== 'ALL' && s.category !== categoryFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -84,17 +106,17 @@ export default function ServicesCatalog({
       }
       return true;
     });
-  }, [services, isAdmin, categoryFilter, searchQuery]);
+  }, [services, isAdmin, showArchived, categoryFilter, searchQuery]);
 
   const counts = useMemo(() => {
-    const base = isAdmin ? services : services.filter((s) => s.active);
+    const base = services.filter((s) => (isAdmin && showArchived ? !s.active : s.active));
     return {
       ALL: base.length,
       MANICURE: base.filter((s) => s.category === 'MANICURE').length,
       HAIRDRESSER: base.filter((s) => s.category === 'HAIRDRESSER').length,
       DEPILATION: base.filter((s) => s.category === 'DEPILATION').length,
     };
-  }, [services, isAdmin]);
+  }, [services, isAdmin, showArchived]);
 
   const openCreateModal = () => {
     setEditingService(null);
@@ -103,7 +125,6 @@ export default function ServicesCatalog({
     setPrice('');
     setDurationMinutes('45');
     setDescription('');
-    setActive(true);
     setFormError(null);
     setDialogOpen(true);
   };
@@ -115,7 +136,6 @@ export default function ServicesCatalog({
     setPrice(service.price.toFixed(2));
     setDurationMinutes(String(service.durationMinutes || 45));
     setDescription(service.description || '');
-    setActive(service.active);
     setFormError(null);
     setDialogOpen(true);
   };
@@ -123,6 +143,37 @@ export default function ServicesCatalog({
   const refreshServices = async () => {
     const fresh = await getServices();
     setServices(fresh);
+  };
+
+  const handleRemoveService = async (service: Service) => {
+    setRemovingId(service.id);
+    const res = await removeOrRestoreService(service.id, 'remove');
+    setRemovingId(null);
+    setConfirmRemoveId(null);
+
+    if (res.success) {
+      if (res.mode === 'deleted') {
+        setFeedback(`Serviço “${service.name}” excluído definitivamente.`);
+      } else {
+        setFeedback(
+          `Serviço “${service.name}” arquivado (removido da agenda e mantido em ${res.appointmentsCount} atendimentos do histórico fiscal).`
+        );
+      }
+      await refreshServices();
+    } else {
+      setFeedback(res.error || 'Erro ao remover serviço.');
+    }
+  };
+
+  const handleRestoreService = async (service: Service) => {
+    setRemovingId(service.id);
+    const res = await removeOrRestoreService(service.id, 'restore');
+    setRemovingId(null);
+
+    if (res.success) {
+      setFeedback(`Serviço “${service.name}” reativado no catálogo e na agenda.`);
+      await refreshServices();
+    }
   };
 
   const handleSaveService = async (e: React.FormEvent) => {
@@ -150,7 +201,6 @@ export default function ServicesCatalog({
         category,
         durationMinutes: parsedDuration,
         description: description.trim(),
-        active,
       });
       setSaving(false);
 
@@ -171,6 +221,7 @@ export default function ServicesCatalog({
 
       if (res.success) {
         setDialogOpen(false);
+        setShowArchived(false);
         setFeedback(`Novo serviço “${name.trim()}” adicionado ao catálogo.`);
         await refreshServices();
       } else {
@@ -192,20 +243,37 @@ export default function ServicesCatalog({
           </h1>
           <p className="text-sm text-muted-foreground">
             {isAdmin
-              ? 'Filtre por especialidade, cadastre novos procedimentos ou atualize valores refletidos na agenda.'
+              ? 'Filtre por especialidade, cadastre, edite valores ou remova procedimentos.'
               : 'Consulte todos os procedimentos disponíveis por especialidade e duração.'}
           </p>
         </div>
 
         {isAdmin && (
-          <Button
-            type="button"
-            onClick={openCreateModal}
-            className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium self-start sm:self-auto"
-          >
-            <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
-            Novo Serviço
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {(archivedCount > 0 || showArchived) && (
+              <Button
+                type="button"
+                variant={showArchived ? 'secondary' : 'outline'}
+                onClick={() => {
+                  setShowArchived((prev) => !prev);
+                  setConfirmRemoveId(null);
+                }}
+                className="rounded-full h-10 px-4 text-xs font-medium"
+              >
+                <Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                {showArchived ? 'Voltar aos Ativos' : `Arquivados (${archivedCount})`}
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              onClick={openCreateModal}
+              className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium"
+            >
+              <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Novo Serviço
+            </Button>
+          </div>
         )}
       </div>
 
@@ -292,93 +360,157 @@ export default function ServicesCatalog({
         <div className="rounded-2xl border border-border bg-card py-16 px-6 text-center space-y-3">
           <Sparkles className="h-7 w-7 mx-auto text-muted-foreground opacity-60" aria-hidden="true" />
           <p className="text-sm font-medium text-foreground">
-            Nenhum serviço encontrado para este filtro
+            {showArchived
+              ? 'Nenhum serviço arquivado neste filtro'
+              : 'Nenhum serviço encontrado para este filtro'}
           </p>
           <p className="text-xs text-muted-foreground">
-            Tente limpar a busca ou selecionar outra especialidade.
+            {showArchived
+              ? 'Serviços removidos que já possuíam histórico aparecem aqui.'
+              : 'Tente limpar a busca ou selecionar outra especialidade.'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {visibleServices.map((service) => (
-            <article
-              key={service.id}
-              className={cn(
-                'rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-4 transition-colors',
-                !service.active && 'opacity-60'
-              )}
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      'inline-flex text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
-                      getSpecialtyBadgeClass(service.category)
+          {visibleServices.map((service) => {
+            const isConfirming = confirmRemoveId === service.id;
+            const isBusy = removingId === service.id;
+
+            return (
+              <article
+                key={service.id}
+                className={cn(
+                  'rounded-2xl border border-border bg-card p-5 flex flex-col justify-between gap-4 transition-colors',
+                  !service.active && 'bg-secondary/35'
+                )}
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'inline-flex text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
+                          getSpecialtyBadgeClass(service.category)
+                        )}
+                      >
+                        {SPECIALTY_LABELS[service.category]}
+                      </span>
+                      {!service.active && (
+                        <span className="inline-flex text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
+                          Arquivado
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      {service.durationMinutes} min
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2 className="text-base font-semibold text-foreground leading-snug">
+                      {service.name}
+                    </h2>
+                    {service.description && (
+                      <p className="text-xs text-muted-foreground leading-relaxed mt-1">
+                        {service.description}
+                      </p>
                     )}
-                  >
-                    {SPECIALTY_LABELS[service.category]}
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                    {service.durationMinutes} min
-                  </span>
-                </div>
-
-                <div>
-                  <h2 className="text-base font-semibold text-foreground leading-snug">
-                    {service.name}
-                  </h2>
-                  {!service.active && (
-                    <span className="text-[11px] text-destructive font-medium">
-                      Inativo na agenda
-                    </span>
-                  )}
-                  {service.description && (
-                    <p className="text-xs text-muted-foreground leading-relaxed mt-1">
-                      {service.description}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="pt-3.5 border-t border-border space-y-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">Valor</span>
-                  <span className="text-xl font-bold tabular-nums text-foreground">
-                    {formatCurrency(service.price)}
-                  </span>
-                </div>
-
-                {!isVisitor && (
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-                    <span>
-                      Profissional (60%):{' '}
-                      <strong className="text-confirmed-fg font-semibold">
-                        {formatCurrency(service.price * 0.6)}
-                      </strong>
-                    </span>
-                    <span>Salão (40%): {formatCurrency(service.price * 0.4)}</span>
                   </div>
-                )}
+                </div>
 
-                {isAdmin && (
-                  <div className="pt-1 flex justify-end">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openEditModal(service)}
-                      className="h-8 rounded-full text-xs px-3 text-muted-foreground hover:text-foreground"
-                    >
-                      <Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                      Editar valor ou dados
-                    </Button>
+                <div className="pt-3.5 border-t border-border space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">Valor</span>
+                    <span className="text-xl font-bold tabular-nums text-foreground">
+                      {formatCurrency(service.price)}
+                    </span>
                   </div>
-                )}
-              </div>
-            </article>
-          ))}
+
+                  {!isVisitor && (
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+                      <span>
+                        Profissional (60%):{' '}
+                        <strong className="text-confirmed-fg font-semibold">
+                          {formatCurrency(service.price * 0.6)}
+                        </strong>
+                      </span>
+                      <span>Salão (40%): {formatCurrency(service.price * 0.4)}</span>
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div className="pt-1.5">
+                      {!service.active ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => handleRestoreService(service)}
+                          className="w-full h-8 rounded-full text-xs"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                          {isBusy ? 'Reativando…' : 'Reativar serviço'}
+                        </Button>
+                      ) : isConfirming ? (
+                        <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-destructive/10 border border-destructive/30">
+                          <span className="text-[11px] font-medium text-destructive pl-1">
+                            Remover serviço?
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              disabled={isBusy}
+                              onClick={() => handleRemoveService(service)}
+                              className="h-7 rounded-full text-xs px-3"
+                            >
+                              {isBusy ? 'Removendo…' : 'Confirmar'}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setConfirmRemoveId(null)}
+                              className="h-7 rounded-full text-xs px-2.5"
+                            >
+                              Não
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditModal(service)}
+                            className="h-8 rounded-full text-xs px-3 text-muted-foreground hover:text-foreground"
+                          >
+                            <Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                            Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmRemoveId(service.id)}
+                            className="h-8 rounded-full text-xs px-3 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                            Apagar
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -484,21 +616,6 @@ export default function ServicesCatalog({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </div>
-
-            {editingService && (
-              <div className="flex items-center justify-between p-3 rounded-xl bg-secondary/50 border border-border">
-                <Label htmlFor="svcActive" className="text-xs font-medium cursor-pointer">
-                  Disponível para novos agendamentos
-                </Label>
-                <input
-                  id="svcActive"
-                  type="checkbox"
-                  checked={active}
-                  onChange={(e) => setActive(e.target.checked)}
-                  className="h-4 w-4 accent-primary cursor-pointer"
-                />
-              </div>
-            )}
 
             {showSplitPreview && (
               <div className="px-4 py-2.5 rounded-xl bg-secondary/60 border border-border flex items-center justify-between text-xs tabular-nums">

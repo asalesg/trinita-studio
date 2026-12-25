@@ -76,6 +76,22 @@ describe('Auth Slices Server Actions', () => {
     expect(session).toBeNull();
   });
 
+  it('should block login when professional profile is archived', async () => {
+    vi.spyOn(db.user, 'findUnique').mockResolvedValue({
+      id: 'usr-thais',
+      username: 'thais',
+      name: 'Thais Almeida',
+      role: 'PROFESSIONAL',
+      professionalId: 'p1',
+      professional: { id: 'p1', active: false },
+    } as any);
+
+    const res = await login('thais');
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('arquivado');
+    expect(cookieStore.has('session')).toBe(false);
+  });
+
   it('should delete session cookie on logout', async () => {
     cookieStore.set('session', 'mock-session-data');
     const res = await logout();

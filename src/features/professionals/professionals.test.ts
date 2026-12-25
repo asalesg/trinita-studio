@@ -5,6 +5,8 @@ import {
   createProfessional,
   createService,
   updateService,
+  removeOrRestoreService,
+  archiveOrDeleteProfessional,
   getProfessionalProfileReport,
 } from './actions';
 import { db } from '@/lib/db';
@@ -223,6 +225,92 @@ describe('Professionals & Services Server Actions', () => {
       expect(res.data?.horizons.lastWeek.commission).toBe(60.0);
       expect(res.data?.horizons.annual.settledCommission).toBe(60.0);
       expect(res.data?.monthlyBreakdown).toHaveLength(12);
+    });
+  });
+
+  describe('removeOrRestoreService', () => {
+    it('should permanently delete service if it has 0 appointments', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'count').mockResolvedValue(0);
+      vi.spyOn(db.service, 'delete').mockResolvedValue({ id: 's-unused' } as any);
+
+      const res = await removeOrRestoreService('s-unused', 'remove');
+      expect(res.success).toBe(true);
+      expect(res.mode).toBe('deleted');
+      expect(db.service.delete).toHaveBeenCalled();
+    });
+
+    it('should archive service instead of deleting when historical appointments exist', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'count').mockResolvedValue(12);
+      vi.spyOn(db.service, 'update').mockResolvedValue({ id: 's-used', active: false } as any);
+
+      const res = await removeOrRestoreService('s-used', 'remove');
+      expect(res.success).toBe(true);
+      expect(res.mode).toBe('archived');
+      expect(res.appointmentsCount).toBe(12);
+    });
+  });
+
+  describe('archiveOrDeleteProfessional', () => {
+    it('should archive professional and cancel future pending appointments while keeping history', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.professional, 'findUnique').mockResolvedValue({
+        id: 'p1',
+        name: 'Dora Lima',
+        user: { id: 'u-dora', role: 'PROFESSIONAL' },
+        _count: { appointments: 15 },
+      } as any);
+      vi.spyOn(db.appointment, 'deleteMany').mockResolvedValue({ count: 2 } as any);
+      vi.spyOn(db.professional, 'update').mockResolvedValue({ id: 'p1', active: false } as any);
+
+      const res = await archiveOrDeleteProfessional('p1', 'archive');
+      expect(res.success).toBe(true);
+      expect(res.mode).toBe('archived');
+      expect(res.cancelledFutureCount).toBe(2);
+    });
+
+    it('should block hard delete if confirmed appointments exist for audit safety', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.professional, 'findUnique').mockResolvedValue({
+        id: 'p1',
+        name: 'Thais',
+        user: { id: 'u-thais', role: 'PROFESSIONAL' },
+        _count: { appointments: 10 },
+      } as any);
+      vi.spyOn(db.appointment, 'count').mockResolvedValue(10);
+
+      const res = await archiveOrDeleteProfessional('p1', 'delete');
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('histórico fiscal');
     });
   });
 });

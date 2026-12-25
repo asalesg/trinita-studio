@@ -206,7 +206,8 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                 <SelectItem value="all">Todas as Profissionais</SelectItem>
                 {professionals.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name} ({SPECIALTY_LABELS[p.type] || p.type})
+                    {p.name} ({SPECIALTY_LABELS[p.type] || p.type}
+                    {!p.active ? ' · Arquivada' : ''})
                   </SelectItem>
                 ))}
               </SelectContent>

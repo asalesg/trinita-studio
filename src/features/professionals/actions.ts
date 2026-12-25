@@ -42,10 +42,10 @@ function slugifyFirstName(name: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-export async function getProfessionals() {
+export async function getProfessionals(includeInactive = false) {
   try {
     const list = await db.professional.findMany({
-      where: { active: true },
+      ...(includeInactive ? {} : { where: { active: true } }),
       orderBy: { name: 'asc' },
     });
 
@@ -73,6 +73,7 @@ export interface ProfessionalTeamSummary {
   active: boolean;
   joinedAt: string;
   username: string | null;
+  totalAppointmentsCount: number;
   monthGross: number;
   monthCommission: number;
   monthCount: number;
@@ -98,6 +99,9 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
     const professionals = await db.professional.findMany({
       include: {
         user: true,
+        _count: {
+          select: { appointments: true },
+        },
         appointments: {
           where: {
             status: 'CONFIRMED',
@@ -141,6 +145,7 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
         active: p.active,
         joinedAt: p.joinedAt.toISOString(),
         username: p.user?.username ?? null,
+        totalAppointmentsCount: p._count.appointments,
         monthGross,
         monthCommission: monthGross * rate,
         monthCount: monthApps.length,
@@ -273,6 +278,96 @@ export async function updateProfessional(
   } catch (error) {
     console.error('Error updating professional:', error);
     return { success: false, error: 'Erro ao atualizar perfil da profissional.' };
+  }
+}
+
+export async function archiveOrDeleteProfessional(
+  id: string,
+  action: 'archive' | 'restore' | 'delete'
+) {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradoras podem arquivar ou remover profissionais.',
+    };
+  }
+
+  try {
+    const prof = await db.professional.findUnique({
+      where: { id },
+      include: {
+        user: true,
+        _count: { select: { appointments: true } },
+      },
+    });
+
+    if (!prof) {
+      return { success: false, error: 'Profissional não encontrada.' };
+    }
+
+    if (action === 'restore') {
+      await db.professional.update({
+        where: { id },
+        data: { active: true },
+      });
+      revalidatePath('/dashboard');
+      revalidatePath('/dashboard/team');
+      revalidatePath(`/dashboard/team/${id}`);
+      revalidatePath('/dashboard/billing');
+      return { success: true, mode: 'restored' as const };
+    }
+
+    if (action === 'delete') {
+      const confirmedCount = await db.appointment.count({
+        where: { professionalId: id, status: 'CONFIRMED' },
+      });
+
+      if (confirmedCount > 0) {
+        return {
+          success: false,
+          error: `Esta profissional possui ${confirmedCount} atendimentos realizados no histórico fiscal. Arquive o perfil para remover da agenda sem perder dados de auditoria/IR.`,
+        };
+      }
+
+      if (prof.user && prof.user.role !== 'ADMIN') {
+        await db.user.delete({ where: { id: prof.user.id } });
+      }
+      await db.professional.delete({ where: { id } });
+
+      revalidatePath('/dashboard');
+      revalidatePath('/dashboard/team');
+      revalidatePath('/dashboard/billing');
+      return { success: true, mode: 'deleted' as const };
+    }
+
+    // action === 'archive': preserve confirmed history, cancel future unperformed PENDING appointments
+    const now = new Date();
+    const cancelledFuture = await db.appointment.deleteMany({
+      where: {
+        professionalId: id,
+        status: 'PENDING',
+        date: { gte: now },
+      },
+    });
+
+    await db.professional.update({
+      where: { id },
+      data: { active: false },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/team');
+    revalidatePath(`/dashboard/team/${id}`);
+    revalidatePath('/dashboard/billing');
+    return {
+      success: true,
+      mode: 'archived' as const,
+      cancelledFutureCount: cancelledFuture.count,
+    };
+  } catch (error) {
+    console.error('Error archiving/deleting professional:', error);
+    return { success: false, error: 'Erro ao processar remoção da profissional.' };
   }
 }
 
@@ -615,5 +710,57 @@ export async function updateService(
   } catch (error) {
     console.error('Error updating service:', error);
     return { success: false, error: 'Erro ao atualizar serviço.' };
+  }
+}
+
+export async function removeOrRestoreService(
+  id: string,
+  action: 'remove' | 'restore' = 'remove'
+) {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradoras podem remover serviços.',
+    };
+  }
+
+  try {
+    if (action === 'restore') {
+      await db.service.update({
+        where: { id },
+        data: { active: true },
+      });
+      revalidatePath('/dashboard');
+      revalidatePath('/dashboard/services');
+      return { success: true, mode: 'restored' as const };
+    }
+
+    const appointmentsCount = await db.appointment.count({
+      where: { serviceId: id },
+    });
+
+    if (appointmentsCount === 0) {
+      await db.service.delete({ where: { id } });
+      revalidatePath('/dashboard');
+      revalidatePath('/dashboard/services');
+      return { success: true, mode: 'deleted' as const, appointmentsCount: 0 };
+    }
+
+    await db.service.update({
+      where: { id },
+      data: { active: false },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/services');
+    return {
+      success: true,
+      mode: 'archived' as const,
+      appointmentsCount,
+    };
+  } catch (error) {
+    console.error('Error removing service:', error);
+    return { success: false, error: 'Erro ao remover serviço.' };
   }
 }

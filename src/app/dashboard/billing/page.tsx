@@ -16,7 +16,7 @@ export default async function BillingPage() {
     redirect('/dashboard');
   }
 
-  const professionals = await getProfessionals();
+  const professionals = await getProfessionals(true);
 
   return (
     <BillingDashboard 

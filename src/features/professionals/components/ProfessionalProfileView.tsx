@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ProfessionalType } from '@prisma/client';
 import { UserSession } from '@/features/auth/actions';
 import {
+  archiveOrDeleteProfessional,
   getProfessionalProfileReport,
   ProfessionalProfileReport,
   updateProfessional,
@@ -47,6 +48,9 @@ import {
   Check,
   Scissors,
   CheckCircle2,
+  Archive,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -78,6 +82,8 @@ export default function ProfessionalProfileView({
   const [yearLoading, setYearLoading] = useState(false);
   const [copiedIR, setCopiedIR] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
 
   // Edit Profile Modal (Admin)
   const [editOpen, setEditOpen] = useState(false);
@@ -153,6 +159,31 @@ export default function ProfessionalProfileView({
       }
     } else {
       setEditError(res.error || 'Erro ao salvar perfil.');
+    }
+  };
+
+  const handleLifecycleAction = async (action: 'archive' | 'restore' | 'delete') => {
+    setArchiveBusy(true);
+    const res = await archiveOrDeleteProfessional(professional.id, action);
+    setArchiveBusy(false);
+    setConfirmArchive(false);
+
+    if (res.success) {
+      if (res.mode === 'deleted') {
+        router.push('/dashboard/team');
+        return;
+      }
+      setFeedback(
+        res.mode === 'archived'
+          ? 'Perfil arquivado. Ela saiu da agenda ativa e seu histórico fiscal/IR permanece salvo para auditoria.'
+          : 'Perfil reativado na agenda do estúdio.'
+      );
+      const fresh = await getProfessionalProfileReport(professional.id, report.selectedYear);
+      if (fresh.success && fresh.data) {
+        setReport(fresh.data);
+      }
+    } else {
+      setFeedback(res.error || 'Erro ao atualizar status do perfil.');
     }
   };
 
@@ -257,17 +288,95 @@ export default function ProfessionalProfileView({
           </div>
 
           {isAdmin && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={openEditModal}
-              className="rounded-full self-start shrink-0"
-            >
-              <Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-              Editar Perfil
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={openEditModal}
+                className="rounded-full"
+              >
+                <Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                Editar Perfil
+              </Button>
+
+              {professional.active ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setConfirmArchive((prev) => !prev)}
+                  className="rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                >
+                  <Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Arquivar / Desligar
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  disabled={archiveBusy}
+                  onClick={() => handleLifecycleAction('restore')}
+                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  {archiveBusy ? 'Reativando…' : 'Reativar na Agenda'}
+                </Button>
+              )}
+            </div>
           )}
         </div>
+
+        {!professional.active && (
+          <div className="p-3.5 rounded-xl bg-pending-bg border border-pending-border text-pending-fg text-xs font-medium">
+            Perfil arquivado: esta profissional não aparece mais na agenda diária nem possui login
+            ativo, mas todo o histórico financeiro e de Imposto de Renda segue preservado abaixo
+            para auditoria.
+          </div>
+        )}
+
+        {isAdmin && confirmArchive && professional.active && (
+          <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 space-y-3">
+            <p className="text-xs text-foreground leading-relaxed">
+              <strong>Confirmar desligamento / arquivamento de {professional.name}?</strong> Ela
+              sairá imediatamente da agenda ativa e terá o acesso bloqueado, mantendo todo o
+              histórico de comissões e Imposto de Renda salvo para consulta e auditoria.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={archiveBusy}
+                onClick={() => handleLifecycleAction('archive')}
+                className="rounded-full text-xs bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                <Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                {archiveBusy ? 'Arquivando…' : 'Confirmar Arquivamento'}
+              </Button>
+
+              {recentAppointments.length === 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={archiveBusy}
+                  onClick={() => handleLifecycleAction('delete')}
+                  className="rounded-full text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Excluir Cadastro Sem Histórico
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setConfirmArchive(false)}
+                className="rounded-full text-xs"
+              >
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        )}
 
         <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-border text-sm">
           <div className="p-3.5 rounded-xl bg-secondary/50 border border-border/80">

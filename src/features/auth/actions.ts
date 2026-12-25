@@ -60,6 +60,13 @@ export async function login(username: string) {
       return { success: false, error: 'Usuário não encontrado' };
     }
 
+    if (user.role === 'PROFESSIONAL' && user.professional && !user.professional.active) {
+      return {
+        success: false,
+        error: 'Este perfil profissional foi arquivado e não possui mais acesso ativo.',
+      };
+    }
+
     const sessionData: UserSession = {
       id: user.id,
       username: user.username,

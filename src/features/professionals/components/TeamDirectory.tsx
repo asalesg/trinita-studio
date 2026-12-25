@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { ProfessionalType } from '@prisma/client';
 import {
+  archiveOrDeleteProfessional,
   createProfessional,
   getProfessionalsWithSummary,
   ProfessionalTeamSummary,
@@ -33,6 +34,9 @@ import {
   KeyRound,
   FileText,
   CheckCircle2,
+  Archive,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -56,6 +60,10 @@ function getInitials(name: string): string {
 export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   const [team, setTeam] = useState<ProfessionalTeamSummary[]>(initialTeam);
   const [filter, setFilter] = useState<FilterSpecialty>('ALL');
+  const [showArchived, setShowArchived] = useState(false);
+  const [confirmProfId, setConfirmProfId] = useState<string | null>(null);
+  const [busyProfId, setBusyProfId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
   const [createdBanner, setCreatedBanner] = useState<{
     name: string;
     username: string;
@@ -75,10 +83,45 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const archivedCount = useMemo(() => team.filter((p) => !p.active).length, [team]);
+
   const visibleTeam = useMemo(() => {
-    if (filter === 'ALL') return team;
-    return team.filter((p) => p.type === filter);
-  }, [team, filter]);
+    return team.filter((p) => {
+      if (showArchived ? p.active : !p.active) return false;
+      if (filter !== 'ALL' && p.type !== filter) return false;
+      return true;
+    });
+  }, [team, showArchived, filter]);
+
+  const refreshTeam = async () => {
+    const refreshed = await getProfessionalsWithSummary();
+    setTeam(refreshed);
+  };
+
+  const handleArchiveAction = async (
+    prof: ProfessionalTeamSummary,
+    action: 'archive' | 'restore' | 'delete'
+  ) => {
+    setBusyProfId(prof.id);
+    const res = await archiveOrDeleteProfessional(prof.id, action);
+    setBusyProfId(null);
+    setConfirmProfId(null);
+
+    if (res.success) {
+      if (res.mode === 'archived') {
+        setFeedback(
+          `Perfil de ${prof.name} arquivado. Ela saiu da agenda ativa, mas todo o histórico fiscal/IR permanece salvo para consulta.`
+        );
+      } else if (res.mode === 'restored') {
+        setFeedback(`Perfil de ${prof.name} reativado na agenda e na equipe.`);
+      } else {
+        setFeedback(`Cadastro de ${prof.name} excluído definitivamente.`);
+      }
+      await refreshTeam();
+    } else {
+      setFeedback(res.error || 'Não foi possível concluir a ação.');
+    }
+  };
 
   const openNewModal = () => {
     setName('');
@@ -118,13 +161,13 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
 
     if (res.success && res.professional) {
       setDialogOpen(false);
+      setShowArchived(false);
       setCreatedBanner({
         name: res.professional.name,
         username: res.username || '',
         id: res.professional.id,
       });
-      const refreshed = await getProfessionalsWithSummary();
-      setTeam(refreshed);
+      await refreshTeam();
     } else {
       setFormError(res.error || 'Erro ao cadastrar profissional.');
     }
@@ -139,20 +182,58 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
             Equipe &amp; Perfis Fiscais
           </h1>
           <p className="text-sm text-muted-foreground">
-            Gerencie fichas cadastrais, chaves PIX, dados MEI/CPF e abra o histórico de faturamento
-            e Imposto de Renda de cada profissional.
+            Gerencie fichas cadastrais, chaves PIX, dados MEI/CPF ou arquive profissionais que
+            saíram do estúdio mantendo o histórico para auditoria e IR.
           </p>
         </div>
 
-        <Button
-          type="button"
-          onClick={openNewModal}
-          className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium self-start sm:self-auto"
-        >
-          <UserPlus className="h-4 w-4 mr-1.5" aria-hidden="true" />
-          Nova Profissional
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {(archivedCount > 0 || showArchived) && (
+            <Button
+              type="button"
+              variant={showArchived ? 'secondary' : 'outline'}
+              onClick={() => {
+                setShowArchived((prev) => !prev);
+                setConfirmProfId(null);
+              }}
+              className="rounded-full h-10 px-4 text-xs font-medium"
+            >
+              <Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              {showArchived ? 'Voltar para Equipe Ativa' : `Arquivadas (${archivedCount})`}
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            onClick={openNewModal}
+            className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium"
+          >
+            <UserPlus className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            Nova Profissional
+          </Button>
+        </div>
       </div>
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border bg-confirmed-bg border-confirmed-border text-confirmed-fg text-sm"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {feedback}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs font-semibold underline underline-offset-4"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
 
       {/* Created notification with direct link to new profile */}
       {createdBanner && (
@@ -194,7 +275,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
       >
         {(
           [
-            { value: 'ALL', label: 'Todas' },
+            { value: 'ALL', label: showArchived ? 'Todas arquivadas' : 'Todas ativas' },
             { value: 'MANICURE', label: 'Manicure' },
             { value: 'HAIRDRESSER', label: 'Cabeleireira' },
             { value: 'DEPILATION', label: 'Depilação' },
@@ -221,106 +302,214 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
       </div>
 
       {/* Team Cards Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {visibleTeam.map((prof) => (
-          <article
-            key={prof.id}
-            className="rounded-2xl border border-border bg-card p-6 flex flex-col justify-between gap-5"
-          >
-            <div className="space-y-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <span className="w-12 h-12 rounded-full bg-accent text-accent-foreground font-display text-lg font-bold flex items-center justify-center shrink-0 border border-border">
-                    {getInitials(prof.name)}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-semibold text-foreground truncate">
-                        {prof.name}
-                      </h2>
-                      <span
-                        className={cn(
-                          'text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
-                          getSpecialtyBadgeClass(prof.type)
-                        )}
-                      >
-                        {SPECIALTY_LABELS[prof.type]}
+      {visibleTeam.length === 0 ? (
+        <div className="rounded-2xl border border-border bg-card py-16 px-6 text-center space-y-2">
+          <Archive className="h-7 w-7 mx-auto text-muted-foreground opacity-60" aria-hidden="true" />
+          <p className="text-sm font-medium text-foreground">
+            {showArchived
+              ? 'Nenhuma profissional arquivada no momento'
+              : 'Nenhuma profissional ativa neste filtro'}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {showArchived
+              ? 'Quando alguém sair do salão, arquive o perfil para manter os dados fiscais salvos aqui.'
+              : 'Selecione outra especialidade ou cadastre uma nova profissional.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {visibleTeam.map((prof) => {
+            const isConfirming = confirmProfId === prof.id;
+            const isBusy = busyProfId === prof.id;
+            const canHardDelete = prof.totalAppointmentsCount === 0;
+
+            return (
+              <article
+                key={prof.id}
+                className={cn(
+                  'rounded-2xl border border-border bg-card p-6 flex flex-col justify-between gap-5',
+                  !prof.active && 'bg-secondary/35'
+                )}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-12 h-12 rounded-full bg-accent text-accent-foreground font-display text-lg font-bold flex items-center justify-center shrink-0 border border-border">
+                        {getInitials(prof.name)}
                       </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-lg font-semibold text-foreground truncate">
+                            {prof.name}
+                          </h2>
+                          <span
+                            className={cn(
+                              'text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
+                              getSpecialtyBadgeClass(prof.type)
+                            )}
+                          >
+                            {SPECIALTY_LABELS[prof.type]}
+                          </span>
+                          {!prof.active && (
+                            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-pending-bg text-pending-fg border border-pending-border font-medium">
+                              Arquivada
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Comissão {Math.round(prof.commissionRate * 100)}%
+                          {prof.username ? ` · acesso: @${prof.username}` : ''}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Comissão {Math.round(prof.commissionRate * 100)}%
-                      {prof.username ? ` · acesso: @${prof.username}` : ''}
+                  </div>
+
+                  {prof.bio && (
+                    <p className="text-xs text-muted-foreground leading-relaxed">{prof.bio}</p>
+                  )}
+
+                  <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div className="p-2.5 rounded-xl bg-secondary/50 border border-border/80">
+                      <dt className="text-[11px] text-muted-foreground flex items-center gap-1">
+                        <Phone className="h-3 w-3" aria-hidden="true" /> Telefone
+                      </dt>
+                      <dd className="font-medium text-foreground mt-0.5 tabular-nums truncate">
+                        {prof.phone || 'Não informado'}
+                      </dd>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-secondary/50 border border-border/80">
+                      <dt className="text-[11px] text-muted-foreground flex items-center gap-1">
+                        <KeyRound className="h-3 w-3" aria-hidden="true" /> Chave PIX
+                      </dt>
+                      <dd className="font-medium text-foreground mt-0.5 truncate">
+                        {prof.pixKey || 'Não cadastrada'}
+                      </dd>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-secondary/50 border border-border/80">
+                      <dt className="text-[11px] text-muted-foreground flex items-center gap-1">
+                        <FileText className="h-3 w-3" aria-hidden="true" /> CPF / MEI
+                      </dt>
+                      <dd className="font-medium text-foreground mt-0.5 tabular-nums truncate">
+                        {prof.document || 'Não informado'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {/* Inline Archive / Delete Confirmation */}
+                {isConfirming && prof.active && (
+                  <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/30 space-y-2.5">
+                    <p className="text-xs text-foreground leading-relaxed">
+                      <strong>Desligar {prof.name}?</strong> Ao arquivar, ela sai da agenda e perde o
+                      acesso, mantendo todos os dados financeiros e de Imposto de Renda salvos para
+                      auditoria.
                     </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => handleArchiveAction(prof, 'archive')}
+                        className="h-8 rounded-full text-xs bg-primary text-primary-foreground hover:bg-primary/90"
+                      >
+                        <Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        {isBusy ? 'Arquivando…' : 'Arquivar (manter histórico)'}
+                      </Button>
+
+                      {canHardDelete && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={isBusy}
+                          onClick={() => handleArchiveAction(prof, 'delete')}
+                          className="h-8 rounded-full text-xs"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                          Excluir cadastro
+                        </Button>
+                      )}
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setConfirmProfId(null)}
+                        className="h-8 rounded-full text-xs"
+                      >
+                        Cancelar
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom Month Summary + Actions */}
+                <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-5 text-xs tabular-nums">
+                    <div>
+                      <span className="text-muted-foreground block">Comissão no mês</span>
+                      <strong className="text-sm font-bold text-confirmed-fg">
+                        {formatCurrency(prof.monthCommission)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">A receber</span>
+                      <strong className="text-sm font-bold text-pending-fg">
+                        {formatCurrency(prof.pendingCommission)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Histórico</span>
+                      <strong className="text-sm font-bold text-foreground">
+                        {prof.totalAppointmentsCount}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {prof.active ? (
+                      !isConfirming && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setConfirmProfId(prof.id)}
+                          className="h-9 rounded-full text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 px-3"
+                        >
+                          <Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                          Arquivar
+                        </Button>
+                      )
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => handleArchiveAction(prof, 'restore')}
+                        className="h-9 rounded-full text-xs px-3"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        {isBusy ? 'Reativando…' : 'Reativar'}
+                      </Button>
+                    )}
+
+                    <Link
+                      href={`/dashboard/team/${prof.id}`}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-full bg-secondary hover:bg-primary hover:text-primary-foreground text-foreground text-xs font-semibold transition-colors"
+                    >
+                      <span>Perfil &amp; IR</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
                   </div>
                 </div>
-              </div>
-
-              {prof.bio && (
-                <p className="text-xs text-muted-foreground leading-relaxed">{prof.bio}</p>
-              )}
-
-              <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-xl bg-secondary/50 border border-border/80">
-                  <dt className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Phone className="h-3 w-3" aria-hidden="true" /> Telefone
-                  </dt>
-                  <dd className="font-medium text-foreground mt-0.5 tabular-nums truncate">
-                    {prof.phone || 'Não informado'}
-                  </dd>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-secondary/50 border border-border/80">
-                  <dt className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <KeyRound className="h-3 w-3" aria-hidden="true" /> Chave PIX
-                  </dt>
-                  <dd className="font-medium text-foreground mt-0.5 truncate">
-                    {prof.pixKey || 'Não cadastrada'}
-                  </dd>
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-secondary/50 border border-border/80">
-                  <dt className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <FileText className="h-3 w-3" aria-hidden="true" /> CPF / MEI
-                  </dt>
-                  <dd className="font-medium text-foreground mt-0.5 tabular-nums truncate">
-                    {prof.document || 'Não informado'}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-
-            {/* Bottom Month Summary + Link to Full Profile */}
-            <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-5 text-xs tabular-nums">
-                <div>
-                  <span className="text-muted-foreground block">Comissão no mês</span>
-                  <strong className="text-sm font-bold text-confirmed-fg">
-                    {formatCurrency(prof.monthCommission)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block">A receber</span>
-                  <strong className="text-sm font-bold text-pending-fg">
-                    {formatCurrency(prof.pendingCommission)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block">Atendimentos</span>
-                  <strong className="text-sm font-bold text-foreground">{prof.monthCount}</strong>
-                </div>
-              </div>
-
-              <Link
-                href={`/dashboard/team/${prof.id}`}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-secondary hover:bg-primary hover:text-primary-foreground text-foreground text-xs font-semibold transition-colors shrink-0"
-              >
-                <span>Ver Perfil &amp; IR</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-            </div>
-          </article>
-        ))}
-      </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {/* Create Rich Professional Profile Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
