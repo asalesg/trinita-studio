@@ -1,0 +1,84 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  PROFESSIONAL
+  CUSTOMER
+}
+
+enum ProfessionalType {
+  MANICURE
+  HAIRDRESSER
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+}
+
+enum RecurrenceType {
+  NONE
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum PayoutStatus {
+  UNSETTLED
+  SETTLED
+}
+
+model User {
+  id             String        @id @default(uuid())
+  username       String        @unique
+  name           String
+  role           Role
+  professional   Professional? @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  professionalId String?       @unique
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Professional {
+  id           String           @id @default(uuid())
+  name         String
+  type         ProfessionalType
+  user         User?
+  appointments Appointment[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+}
+
+model Service {
+  id           String        @id @default(uuid())
+  name         String
+  price        Float // gross value
+  appointments Appointment[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Appointment {
+  id             String            @id @default(uuid())
+  date           DateTime // date and time slot
+  clientName     String
+  clientPhone    String
+  professional   Professional      @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  professionalId String
+  service        Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId      String
+  pricePaid      Float // gross price paid at appointment time
+  status         AppointmentStatus @default(PENDING)
+  recurrence     RecurrenceType    @default(NONE)
+  payoutStatus   PayoutStatus      @default(UNSETTLED)
+  paymentMethod  String? // PIX, CREDIT_CARD, DEBIT_CARD, CASH
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+}

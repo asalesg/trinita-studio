@@ -1,0 +1,993 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { Calendar } from '@/components/ui/calendar';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  getAppointments,
+  createAppointment,
+  deleteAppointment,
+  confirmAppointmentOccurrence,
+} from '@/features/schedule/actions';
+import {
+  Professional,
+  Service,
+  Appointment,
+  RecurrenceType,
+  AppointmentStatus,
+} from '@prisma/client';
+import { UserSession } from '@/features/auth/actions';
+import {
+  Plus,
+  Trash2,
+  Phone,
+  User,
+  Scissors,
+  Clock,
+  Check,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+} from 'lucide-react';
+import { ptBR } from 'date-fns/locale';
+import {
+  buildAppointmentIso,
+  formatCurrency,
+  formatDateTime,
+  formatLongDate,
+  formatShortDate,
+  formatTimeSlot,
+  PAYMENT_METHOD_LABELS,
+  toDateInputValue,
+} from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+interface ScheduleDashboardProps {
+  session: UserSession;
+  initialProfessionals: Professional[];
+  initialServices: Service[];
+}
+
+interface AppointmentWithRelations extends Appointment {
+  professional: Professional;
+  service: Service;
+}
+
+const TIME_SLOTS = [
+  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
+  '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
+  '16:00', '16:30', '17:00', '17:30',
+];
+
+export default function ScheduleDashboard({
+  session,
+  initialProfessionals,
+  initialServices,
+}: ScheduleDashboardProps) {
+  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [appointments, setAppointments] = useState<AppointmentWithRelations[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  // Mobile filter by professional
+  const [mobileProfFilter, setMobileProfFilter] = useState<string>('all');
+
+  // Booking Modal State
+  const [isBookOpen, setIsBookOpen] = useState(false);
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [selectedSlot, setSelectedSlot] = useState<string>('09:00');
+  const [selectedProfId, setSelectedProfId] = useState<string>('');
+  const [selectedServiceId, setSelectedServiceId] = useState<string>('');
+  const [recurrence, setRecurrence] = useState<RecurrenceType>('NONE');
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // View Appointment Details Modal
+  const [selectedApp, setSelectedApp] = useState<AppointmentWithRelations | null>(null);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [detailsBusy, setDetailsBusy] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+
+  const isReadOnly = session.role === 'CUSTOMER';
+
+  const displayedProfessionals = initialProfessionals.filter((p) => {
+    if (session.role === 'PROFESSIONAL') {
+      return p.id === session.professionalId;
+    }
+    return true;
+  });
+
+  const loadAppointmentsData = useCallback(async (date: Date) => {
+    setLoading(true);
+    const dateStr = toDateInputValue(date);
+    const data = await getAppointments(dateStr);
+    setAppointments(data as AppointmentWithRelations[]);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadAppointmentsData(selectedDate);
+  }, [selectedDate, loadAppointmentsData]);
+
+  const shiftDate = (days: number) => {
+    setSelectedDate((prev) => {
+      const next = new Date(prev);
+      next.setDate(next.getDate() + days);
+      return next;
+    });
+  };
+
+  const getAppointmentForSlot = (slot: string, profId: string) => {
+    return appointments.find(
+      (app) => formatTimeSlot(app.date) === slot && app.professionalId === profId
+    );
+  };
+
+  const openBookingModal = (slot: string, profId: string) => {
+    setSelectedSlot(slot);
+    setSelectedProfId(profId || displayedProfessionals[0]?.id || '');
+    setSelectedServiceId(initialServices[0]?.id || '');
+    setRecurrence('NONE');
+    setClientName('');
+    setClientPhone('');
+    setFormError(null);
+    setIsBookOpen(true);
+  };
+
+  const openDetailsModal = (app: AppointmentWithRelations) => {
+    setSelectedApp(app);
+    setConfirmingCancel(false);
+    setDetailsError(null);
+    setIsDetailsOpen(true);
+  };
+
+  const handleCellClick = (slot: string, profId: string) => {
+    const existing = getAppointmentForSlot(slot, profId);
+    if (existing) {
+      openDetailsModal(existing);
+      return;
+    }
+    if (isReadOnly) return;
+    openBookingModal(slot, profId);
+  };
+
+  const handleCreateAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!clientName.trim()) {
+      setFormError('Informe o nome da cliente.');
+      return;
+    }
+    if (!clientPhone.trim()) {
+      setFormError('Informe o telefone de contato.');
+      return;
+    }
+    if (!selectedProfId) {
+      setFormError('Selecione uma profissional.');
+      return;
+    }
+    if (!selectedServiceId) {
+      setFormError('Selecione um serviço.');
+      return;
+    }
+
+    setBookingBusy(true);
+    const dateIso = buildAppointmentIso(selectedDate, selectedSlot);
+
+    const result = await createAppointment({
+      dateIso,
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
+      professionalId: selectedProfId,
+      serviceId: selectedServiceId,
+      recurrence,
+    });
+
+    setBookingBusy(false);
+
+    if (result.success) {
+      setIsBookOpen(false);
+      setActionFeedback({
+        type: 'success',
+        message: `Agendamento de ${clientName.trim()} confirmado para as ${selectedSlot}.`,
+      });
+      loadAppointmentsData(selectedDate);
+    } else {
+      setFormError(result.error || 'Não foi possível salvar o agendamento.');
+    }
+  };
+
+  const handleDeleteAppointment = async (appId: string) => {
+    setDetailsBusy(true);
+    setDetailsError(null);
+    const result = await deleteAppointment(appId);
+    setDetailsBusy(false);
+
+    if (result.success) {
+      setIsDetailsOpen(false);
+      setConfirmingCancel(false);
+      setActionFeedback({
+        type: 'success',
+        message: 'Agendamento cancelado.',
+      });
+      loadAppointmentsData(selectedDate);
+    } else {
+      setDetailsError(result.error || 'Erro ao cancelar agendamento.');
+    }
+  };
+
+  const handleConfirmOccurrence = async (appId: string, status: AppointmentStatus) => {
+    setDetailsBusy(true);
+    setDetailsError(null);
+    const result = await confirmAppointmentOccurrence(appId, status);
+    setDetailsBusy(false);
+
+    if (result.success) {
+      setIsDetailsOpen(false);
+      setActionFeedback({
+        type: 'success',
+        message:
+          status === 'CONFIRMED'
+            ? 'Atendimento marcado como realizado e contabilizado no financeiro.'
+            : 'Atendimento retornado para pendente.',
+      });
+      loadAppointmentsData(selectedDate);
+    } else {
+      setDetailsError(result.error || 'Erro ao atualizar status do atendimento.');
+    }
+  };
+
+  // Summary metrics for the visible professionals
+  const visibleProfIds = new Set(displayedProfessionals.map((p) => p.id));
+  const visibleAppointments = appointments.filter((a) => visibleProfIds.has(a.professionalId));
+  const confirmedCount = visibleAppointments.filter((a) => a.status === 'CONFIRMED').length;
+  const pendingCount = visibleAppointments.length - confirmedCount;
+
+  const mobileAppointments = visibleAppointments
+    .filter((a) => mobileProfFilter === 'all' || a.professionalId === mobileProfFilter)
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+  const getAppointmentStyle = (app: AppointmentWithRelations) => {
+    if (app.status === 'CONFIRMED') {
+      return 'bg-confirmed-bg border-confirmed-border text-confirmed-fg';
+    }
+    return app.professional.type === 'MANICURE'
+      ? 'bg-manicure-bg border-manicure-border text-manicure-fg'
+      : 'bg-hair-bg border-hair-border text-hair-fg';
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-[-0.02em] text-foreground">
+            Agenda do Dia
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {formatLongDate(selectedDate)}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-full border border-border bg-card p-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => shiftDate(-1)}
+              aria-label="Dia anterior"
+              className="h-8 w-8 rounded-full"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedDate(new Date())}
+              className="h-8 rounded-full px-3 text-xs font-semibold"
+            >
+              Hoje
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => shiftDate(1)}
+              aria-label="Próximo dia"
+              className="h-8 w-8 rounded-full"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+
+          {!isReadOnly && (
+            <Button
+              type="button"
+              onClick={() => openBookingModal('09:00', displayedProfessionals[0]?.id || '')}
+              className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium"
+            >
+              <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Novo Agendamento
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Status feedback banner */}
+      {actionFeedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            'flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm',
+            actionFeedback.type === 'success'
+              ? 'bg-confirmed-bg border-confirmed-border text-confirmed-fg'
+              : 'bg-destructive/10 border-destructive/30 text-destructive'
+          )}
+        >
+          <span>{actionFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="text-xs font-semibold underline underline-offset-4 hover:opacity-80"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        {/* LEFT RAIL: Calendar + Daily Summary */}
+        <aside className="w-full lg:w-72 shrink-0 space-y-4">
+          <div className="rounded-2xl border border-border bg-card p-3 flex justify-center">
+            <Calendar
+              mode="single"
+              selected={selectedDate}
+              onSelect={(date) => date && setSelectedDate(date)}
+              locale={ptBR}
+              className="bg-transparent"
+            />
+          </div>
+
+          <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+            <div className="grid grid-cols-3 divide-x divide-border text-center">
+              <div className="px-2">
+                <div className="text-xl font-bold tabular-nums text-foreground">
+                  {visibleAppointments.length}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">Total</div>
+              </div>
+              <div className="px-2">
+                <div className="text-xl font-bold tabular-nums text-confirmed-fg">
+                  {confirmedCount}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">Realizados</div>
+              </div>
+              <div className="px-2">
+                <div className="text-xl font-bold tabular-nums text-pending-fg">
+                  {pendingCount}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">Pendentes</div>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-border space-y-2.5 text-xs">
+              <div className="flex items-center gap-2.5 text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full bg-manicure-fg shrink-0" aria-hidden="true" />
+                <span>Manicure (Agendado)</span>
+              </div>
+              <div className="flex items-center gap-2.5 text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full bg-hair-fg shrink-0" aria-hidden="true" />
+                <span>Cabeleireira (Agendado)</span>
+              </div>
+              <div className="flex items-center gap-2.5 text-foreground font-medium">
+                <span className="w-2.5 h-2.5 rounded-full bg-confirmed-fg shrink-0" aria-hidden="true" />
+                <span>Atendimento Realizado</span>
+              </div>
+            </div>
+
+            <p className="text-xs text-muted-foreground leading-relaxed pt-3 border-t border-border">
+              {isReadOnly
+                ? 'Modo leitura ativo. Selecione outro perfil para criar ou confirmar horários.'
+                : 'Clique em um horário livre para agendar ou em um atendimento para confirmar.'}
+            </p>
+          </div>
+        </aside>
+
+        {/* RIGHT PANEL: Schedule Grid (Desktop) + Timeline List (Mobile) */}
+        <section className="flex-1 min-w-0 w-full">
+          {/* MOBILE VIEW */}
+          <div className="md:hidden space-y-4">
+            {displayedProfessionals.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileProfFilter('all')}
+                  className={cn(
+                    'px-3.5 py-1.5 rounded-full text-xs font-medium border shrink-0 transition-colors',
+                    mobileProfFilter === 'all'
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-card text-muted-foreground border-border'
+                  )}
+                >
+                  Todas
+                </button>
+                {displayedProfessionals.map((prof) => (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    onClick={() => setMobileProfFilter(prof.id)}
+                    className={cn(
+                      'px-3.5 py-1.5 rounded-full text-xs font-medium border shrink-0 transition-colors',
+                      mobileProfFilter === prof.id
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-card text-muted-foreground border-border'
+                    )}
+                  >
+                    {prof.name.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
+              {loading ? (
+                <div className="flex items-center justify-center py-16 text-sm text-muted-foreground gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Carregando horários…
+                </div>
+              ) : mobileAppointments.length === 0 ? (
+                <div className="text-center py-14 px-6 space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Nenhum atendimento marcado para {formatShortDate(selectedDate)}.
+                  </p>
+                  {!isReadOnly && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openBookingModal('09:00', displayedProfessionals[0]?.id || '')}
+                      className="rounded-full"
+                    >
+                      <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      Agendar horário
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                mobileAppointments.map((app) => (
+                  <button
+                    key={app.id}
+                    type="button"
+                    onClick={() => openDetailsModal(app)}
+                    className="w-full text-left p-4 flex items-center gap-4 hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <div className="w-14 shrink-0 text-center">
+                      <span className="text-sm font-semibold tabular-nums text-foreground">
+                        {formatTimeSlot(app.date)}
+                      </span>
+                    </div>
+                    <div
+                      className={cn(
+                        'flex-1 min-w-0 rounded-xl border p-3',
+                        getAppointmentStyle(app)
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sm truncate">{app.clientName}</span>
+                        {app.status === 'CONFIRMED' && (
+                          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="text-xs opacity-90 truncate mt-0.5">
+                        {app.service.name} · {app.professional.name.split(' ')[0]}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* DESKTOP VIEW */}
+          <div className="hidden md:block rounded-2xl border border-border bg-card overflow-hidden">
+            {loading ? (
+              <div className="flex items-center justify-center h-[520px] text-sm text-muted-foreground gap-2.5">
+                <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
+                Carregando agenda…
+              </div>
+            ) : displayedProfessionals.length === 0 ? (
+              <div className="flex items-center justify-center h-80 text-sm text-muted-foreground">
+                Nenhuma profissional cadastrada.
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[680px] overflow-y-auto">
+                <Table className="border-collapse">
+                  <TableHeader className="bg-secondary/60 sticky top-0 z-10 backdrop-blur-sm">
+                    <TableRow className="border-b border-border hover:bg-transparent">
+                      <TableHead className="w-20 text-center font-semibold text-xs text-muted-foreground border-r border-border py-3.5">
+                        Horário
+                      </TableHead>
+                      {displayedProfessionals.map((prof) => (
+                        <TableHead
+                          key={prof.id}
+                          className="text-center border-r last:border-r-0 border-border py-3.5 min-w-[170px]"
+                        >
+                          <div className="flex flex-col items-center gap-1">
+                            <span className="text-sm font-semibold text-foreground">
+                              {prof.name}
+                            </span>
+                            <span
+                              className={cn(
+                                'text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
+                                prof.type === 'MANICURE'
+                                  ? 'bg-manicure-bg text-manicure-fg border-manicure-border'
+                                  : 'bg-hair-bg text-hair-fg border-hair-border'
+                              )}
+                            >
+                              {prof.type === 'MANICURE' ? 'Manicure' : 'Cabeleireira'}
+                            </span>
+                          </div>
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {TIME_SLOTS.map((slot) => (
+                      <TableRow key={slot} className="border-b border-border/70 hover:bg-transparent">
+                        <TableCell className="text-center font-medium text-xs tabular-nums text-muted-foreground border-r border-border py-3 select-none">
+                          {slot}
+                        </TableCell>
+                        {displayedProfessionals.map((prof) => {
+                          const appointment = getAppointmentForSlot(slot, prof.id);
+
+                          return (
+                            <TableCell
+                              key={prof.id}
+                              className="border-r last:border-r-0 border-border/70 p-1.5 align-top"
+                            >
+                              {appointment ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCellClick(slot, prof.id)}
+                                  className={cn(
+                                    'w-full text-left p-2.5 rounded-xl border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                    getAppointmentStyle(appointment)
+                                  )}
+                                >
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="font-semibold text-xs truncate">
+                                      {appointment.clientName}
+                                    </span>
+                                    {appointment.status === 'CONFIRMED' && (
+                                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] opacity-90 truncate mt-0.5 flex items-center gap-1">
+                                    <Scissors className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+                                    <span className="truncate">{appointment.service.name}</span>
+                                  </div>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isReadOnly}
+                                  onClick={() => handleCellClick(slot, prof.id)}
+                                  aria-label={`Agendar ${prof.name} às ${slot}`}
+                                  className={cn(
+                                    'w-full h-12 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group',
+                                    isReadOnly
+                                      ? 'cursor-default'
+                                      : 'hover:bg-accent/55 cursor-pointer'
+                                  )}
+                                >
+                                  {!isReadOnly && (
+                                    <Plus
+                                      className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </button>
+                              )}
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* MODAL 1: Booking Dialog */}
+      <Dialog open={isBookOpen} onOpenChange={setIsBookOpen}>
+        <DialogContent className="sm:max-w-lg rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl font-semibold">
+              Novo Agendamento
+            </DialogTitle>
+            <DialogDescription>
+              Horário selecionado: <strong className="text-foreground tabular-nums">{selectedSlot}</strong> em{' '}
+              <strong className="text-foreground tabular-nums">{formatShortDate(selectedDate)}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleCreateAppointment} className="space-y-4 pt-2">
+            {formError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+              >
+                {formError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="slotSelect">Horário</Label>
+                <Select value={selectedSlot} onValueChange={(val) => val && setSelectedSlot(val)}>
+                  <SelectTrigger id="slotSelect" className="w-full">
+                    <SelectValue placeholder="Escolha o horário" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TIME_SLOTS.map((slot) => (
+                      <SelectItem key={slot} value={slot}>
+                        {slot}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="profSelect">Profissional</Label>
+                <Select
+                  value={selectedProfId}
+                  onValueChange={(val) => setSelectedProfId(val || '')}
+                >
+                  <SelectTrigger id="profSelect" className="w-full">
+                    <SelectValue placeholder="Selecione a profissional">
+                      {(value) => {
+                        const p = displayedProfessionals.find((item) => item.id === value);
+                        return p ? p.name : 'Selecione a profissional';
+                      }}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {displayedProfessionals.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name} ({p.type === 'MANICURE' ? 'Manicure' : 'Cabeleireira'})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="serviceSelect">Serviço</Label>
+              <Select
+                value={selectedServiceId}
+                onValueChange={(val) => setSelectedServiceId(val || '')}
+              >
+                <SelectTrigger id="serviceSelect" className="w-full">
+                  <SelectValue placeholder="Selecione um serviço">
+                    {(value) => {
+                      const s = initialServices.find((item) => item.id === value);
+                      return s ? `${s.name} — ${formatCurrency(s.price)}` : 'Selecione um serviço';
+                    }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {initialServices.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name} — {formatCurrency(s.price)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="recurrenceSelect">Recorrência</Label>
+              <Select
+                value={recurrence}
+                onValueChange={(val) => setRecurrence((val as RecurrenceType) || 'NONE')}
+              >
+                <SelectTrigger id="recurrenceSelect" className="w-full">
+                  <SelectValue placeholder="Selecione a recorrência">
+                    {(value) => {
+                      if (value === 'WEEKLY') return 'Semanal (próximas 4 semanas)';
+                      if (value === 'BIWEEKLY') return 'Quinzenal (próximas 3 vezes)';
+                      if (value === 'MONTHLY') return 'Mensal (próximos 3 meses)';
+                      return 'Atendimento único';
+                    }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">Atendimento único</SelectItem>
+                  <SelectItem value="WEEKLY">Semanal (próximas 4 semanas)</SelectItem>
+                  <SelectItem value="BIWEEKLY">Quinzenal (próximas 3 vezes)</SelectItem>
+                  <SelectItem value="MONTHLY">Mensal (próximos 3 meses)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="clientName">Nome da Cliente</Label>
+                <div className="relative">
+                  <User
+                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="clientName"
+                    name="clientName"
+                    autoComplete="off"
+                    placeholder="Ex: Maria Oliveira…"
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    className="pl-9"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="clientPhone">Telefone</Label>
+                <div className="relative">
+                  <Phone
+                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="clientPhone"
+                    name="clientPhone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="off"
+                    placeholder="(11) 99999-9999…"
+                    value={clientPhone}
+                    onChange={(e) => setClientPhone(e.target.value)}
+                    className="pl-9"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="pt-3 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsBookOpen(false)}
+                className="rounded-full"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={bookingBusy}
+                className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                {bookingBusy ? 'Salvando…' : 'Confirmar Agendamento'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 2: Appointment Details Dialog */}
+      <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
+        <DialogContent className="sm:max-w-lg rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl font-semibold">
+              Detalhes do Atendimento
+            </DialogTitle>
+            <DialogDescription>
+              {selectedApp ? formatDateTime(selectedApp.date) : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedApp && (
+            <div className="space-y-4 pt-1">
+              {detailsError && (
+                <div
+                  role="alert"
+                  aria-live="polite"
+                  className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+                >
+                  {detailsError}
+                </div>
+              )}
+
+              <div
+                className={cn(
+                  'px-3.5 py-2.5 rounded-xl border flex items-center justify-between text-xs font-semibold',
+                  selectedApp.status === 'CONFIRMED'
+                    ? 'bg-confirmed-bg border-confirmed-border text-confirmed-fg'
+                    : 'bg-pending-bg border-pending-border text-pending-fg'
+                )}
+              >
+                <span>
+                  {selectedApp.status === 'CONFIRMED'
+                    ? 'Atendimento realizado'
+                    : 'Aguardando confirmação do atendimento'}
+                </span>
+                {selectedApp.status === 'CONFIRMED' ? (
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Clock className="h-4 w-4" aria-hidden="true" />
+                )}
+              </div>
+
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div className="p-3.5 rounded-xl bg-secondary/50 border border-border">
+                  <dt className="text-[11px] text-muted-foreground">Cliente</dt>
+                  <dd className="font-semibold text-foreground mt-0.5 truncate">
+                    {selectedApp.clientName}
+                  </dd>
+                </div>
+                <div className="p-3.5 rounded-xl bg-secondary/50 border border-border">
+                  <dt className="text-[11px] text-muted-foreground">Telefone</dt>
+                  <dd className="font-medium text-foreground mt-0.5 tabular-nums">
+                    {selectedApp.clientPhone}
+                  </dd>
+                </div>
+                <div className="p-3.5 rounded-xl bg-secondary/50 border border-border">
+                  <dt className="text-[11px] text-muted-foreground">Profissional</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {selectedApp.professional.name}
+                  </dd>
+                </div>
+                <div className="p-3.5 rounded-xl bg-secondary/50 border border-border">
+                  <dt className="text-[11px] text-muted-foreground">Serviço &amp; Valor</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {selectedApp.service.name}
+                  </dd>
+                  <dd className="text-xs font-semibold text-primary tabular-nums mt-0.5">
+                    {formatCurrency(selectedApp.pricePaid)}
+                  </dd>
+                </div>
+              </dl>
+
+              {selectedApp.payoutStatus === 'SETTLED' && (
+                <div className="p-3.5 rounded-xl bg-accent/60 border border-border text-accent-foreground text-xs">
+                  Comissão de{' '}
+                  <strong className="tabular-nums">
+                    {formatCurrency(selectedApp.pricePaid * 0.6)}
+                  </strong>{' '}
+                  já repassada via{' '}
+                  {PAYMENT_METHOD_LABELS[selectedApp.paymentMethod || ''] ||
+                    selectedApp.paymentMethod ||
+                    'pagamento registrado'}
+                  .
+                </div>
+              )}
+
+              {confirmingCancel && !isReadOnly && (
+                <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/30 space-y-2.5">
+                  <p className="text-xs font-medium text-destructive">
+                    Confirmar cancelamento deste horário? Essa ação remove o agendamento da agenda.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={detailsBusy}
+                      onClick={() => handleDeleteAppointment(selectedApp.id)}
+                      className="rounded-full text-xs"
+                    >
+                      {detailsBusy ? 'Cancelando…' : 'Sim, cancelar horário'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setConfirmingCancel(false)}
+                      className="rounded-full text-xs"
+                    >
+                      Manter horário
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <DialogFooter className="pt-2 flex flex-wrap items-center justify-between gap-2">
+                {!isReadOnly && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedApp.status === 'PENDING' ? (
+                      <Button
+                        type="button"
+                        disabled={detailsBusy}
+                        onClick={() => handleConfirmOccurrence(selectedApp.id, 'CONFIRMED')}
+                        className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-xs"
+                      >
+                        <Check className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        Confirmar Realizado
+                      </Button>
+                    ) : (
+                      selectedApp.payoutStatus !== 'SETTLED' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={detailsBusy}
+                          onClick={() => handleConfirmOccurrence(selectedApp.id, 'PENDING')}
+                          className="rounded-full text-xs"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                          Voltar para Pendente
+                        </Button>
+                      )
+                    )}
+
+                    {selectedApp.payoutStatus !== 'SETTLED' && !confirmingCancel && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setConfirmingCancel(true)}
+                        className="rounded-full text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        Cancelar
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsDetailsOpen(false)}
+                  className="rounded-full ml-auto text-xs"
+                >
+                  Fechar
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

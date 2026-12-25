@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Trinitá Studio — Agenda & Comissões 60/40
 
-## Getting Started
+Aplicação web em **Next.js 16 + React 19 + Tailwind CSS 4 + Prisma** para gestão de agenda por profissional, confirmação de atendimentos realizados e fechamento semanal de comissões (60% profissional / 40% salão) com controle de acesso por perfil (RBAC).
 
-First, run the development server:
+## Funcionalidades
+
+- **Perfis de Acesso (RBAC):**
+  - **Administradora (`admin`):** acesso completo à agenda geral, cadastro de equipe/serviços, relatório financeiro consolidado e fechamento semanal de comissões.
+  - **Profissional (`laura`):** visualiza apenas sua própria coluna na agenda e seu extrato individual de comissões (60%).
+  - **Visitante (`cliente`):** visualização em modo leitura da agenda, sem acesso ao financeiro.
+- **Agenda do Dia (Desktop & Mobile):**
+  - Grade horária por profissional no desktop e linha do tempo filtrável por profissional no mobile.
+  - Agendamento único ou recorrente (semanal, quinzenal, mensal) com verificação de conflito.
+  - Confirmação de atendimento realizado em 1 clique.
+- **Financeiro & Comissões 60/40:**
+  - Filtros por período (`Hoje`, `7 dias`, `Mês`) e por profissional.
+  - Fechamento semanal com ajuste opcional de valores e registro da forma de pagamento (PIX, Crédito, Débito, Dinheiro).
+- **Tema Claro & Escuro:** paleta editorial *Mineral & Botânico* com alternância de tema.
+
+## Rodando localmente
 
 ```bash
+npm install
+npx prisma migrate deploy
+npm run db:seed
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Acesse [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Testes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm test
+```
 
-## Learn More
+## Deploy na Vercel (Banco Persistente)
 
-To learn more about Next.js, take a look at the following resources:
+Em desenvolvimento local, o projeto usa **SQLite** (`DATABASE_URL="file:./dev.db"`).
+Para publicar na **Vercel** com persistência de dados entre requisições serverless:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Conecte o repositório `asalesg/trinita-studio` na Vercel.
+2. Adicione um banco **Neon / Vercel Postgres** pelo painel de Storage da Vercel (cria `DATABASE_URL` automaticamente).
+3. Em `prisma/schema.prisma`, altere `provider = "sqlite"` para `provider = "postgresql"`.
+4. Defina a variável de ambiente `SESSION_SECRET` na Vercel.
+5. Rode `npx prisma db push && npm run db:seed` apontando para a `DATABASE_URL` de produção para popular os dados iniciais de demonstração.

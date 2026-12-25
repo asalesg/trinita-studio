@@ -1,26 +1,168 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-heading: var(--font-display);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* Semantic studio palette */
+  --color-manicure-bg: var(--manicure-bg);
+  --color-manicure-fg: var(--manicure-fg);
+  --color-manicure-border: var(--manicure-border);
+  --color-hair-bg: var(--hair-bg);
+  --color-hair-fg: var(--hair-fg);
+  --color-hair-border: var(--hair-border);
+  --color-confirmed-bg: var(--confirmed-bg);
+  --color-confirmed-fg: var(--confirmed-fg);
+  --color-confirmed-border: var(--confirmed-border);
+  --color-pending-bg: var(--pending-bg);
+  --color-pending-fg: var(--pending-fg);
+  --color-pending-border: var(--pending-border);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  color-scheme: light;
+  --background: #F7F6F2;
+  --foreground: #181A1B;
+  --card: #FFFFFF;
+  --card-foreground: #181A1B;
+  --popover: #FFFFFF;
+  --popover-foreground: #181A1B;
+  --primary: #235347;
+  --primary-foreground: #F7F6F2;
+  --secondary: #EFECE4;
+  --secondary-foreground: #181A1B;
+  --muted: #EFECE4;
+  --muted-foreground: #5C6366;
+  --accent: #E8F0ED;
+  --accent-foreground: #1A3F36;
+  --destructive: #B9382C;
+  --border: #E5E2DA;
+  --input: #DDD9CE;
+  --ring: #235347;
+  --radius: 0.75rem;
+
+  --manicure-bg: #FDF2F5;
+  --manicure-fg: #9D3B5B;
+  --manicure-border: #F2CCD8;
+
+  --hair-bg: #F0F5FA;
+  --hair-fg: #2B5478;
+  --hair-border: #C9DCEE;
+
+  --confirmed-bg: #ECF8F3;
+  --confirmed-fg: #1B6B4F;
+  --confirmed-border: #BCE4D3;
+
+  --pending-bg: #FEF6EB;
+  --pending-fg: #9A580A;
+  --pending-border: #F2D7AF;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #111313;
+  --foreground: #F2F0EB;
+  --card: #181B1B;
+  --card-foreground: #F2F0EB;
+  --popover: #181B1B;
+  --popover-foreground: #F2F0EB;
+  --primary: #5AA892;
+  --primary-foreground: #0D1815;
+  --secondary: #222626;
+  --secondary-foreground: #F2F0EB;
+  --muted: #1E2222;
+  --muted-foreground: #9BA3A6;
+  --accent: #1B2C27;
+  --accent-foreground: #A8DFCF;
+  --destructive: #E05A4E;
+  --border: #282C2B;
+  --input: #323736;
+  --ring: #5AA892;
+
+  --manicure-bg: #2A1920;
+  --manicure-fg: #F2A8C0;
+  --manicure-border: #4D2837;
+
+  --hair-bg: #17232E;
+  --hair-fg: #9EC5E6;
+  --hair-border: #283E52;
+
+  --confirmed-bg: #142821;
+  --confirmed-fg: #82D6B8;
+  --confirmed-border: #224B3D;
+
+  --pending-bg: #2B2113;
+  --pending-fg: #F0C078;
+  --pending-border: #4E3A1E;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
