@@ -3,6 +3,7 @@
 import { db } from '@/lib/db';
 import { getSession } from '@/features/auth/actions';
 import { revalidatePath } from 'next/cache';
+import { ProfessionalType } from '@prisma/client';
 
 export interface BillingRecord {
   id: string;
@@ -19,6 +20,7 @@ export interface BillingRecord {
   status: string;
   payoutStatus: string;
   paymentMethod: string | null;
+  paidAt: string | null;
 }
 
 export interface BillingSummary {
@@ -28,6 +30,39 @@ export interface BillingSummary {
   payoutPendingTotal: number; // commissions not yet paid out
   records: BillingRecord[];
 }
+
+export interface ProfessionalClosingRow {
+  professionalId: string;
+  name: string;
+  type: ProfessionalType;
+  active: boolean;
+  pixKey: string | null;
+  phone: string | null;
+  commissionRate: number;
+  unsettledCount: number;
+  unsettledGross: number;
+  unsettledCommission: number;
+  unsettledSalon: number;
+  oldestUnsettledDate: string | null;
+  newestUnsettledDate: string | null;
+  settledThisWeekCount: number;
+  settledThisWeekCommission: number;
+  lastPaymentMethod: string | null;
+  lastPaidAt: string | null;
+}
+
+export interface WeeklyClosingSummary {
+  totalPendingToPay: number;
+  totalPendingProfessionals: number;
+  totalPaidThisWeek: number;
+  rows: ProfessionalClosingRow[];
+}
+
+const SPECIALTY_ORDER: Record<ProfessionalType, number> = {
+  MANICURE: 0,
+  HAIRDRESSER: 1,
+  DEPILATION: 2,
+};
 
 export async function getBillingReport(
   period: 'daily' | 'weekly' | 'monthly',
@@ -128,6 +163,7 @@ export async function getBillingReport(
         status: app.status,
         payoutStatus: app.payoutStatus,
         paymentMethod: app.paymentMethod,
+        paidAt: app.paidAt ? app.paidAt.toISOString() : null,
       };
     });
 
@@ -149,6 +185,131 @@ export async function getBillingReport(
   }
 }
 
+export async function getWeeklyClosingSummary(): Promise<{
+  success: boolean;
+  data?: WeeklyClosingSummary;
+  error?: string;
+}> {
+  try {
+    const session = await getSession();
+    if (!session || session.role !== 'ADMIN') {
+      return {
+        success: false,
+        error: 'Apenas administradoras podem acessar o fechamento semanal de repasses.',
+      };
+    }
+
+    const now = new Date();
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+    }).format(now);
+    const [year, month, day] = todayStr.split('-').map(Number);
+    const weekAgo = new Date(year, month - 1, day - 7);
+    const y = weekAgo.getFullYear();
+    const m = String(weekAgo.getMonth() + 1).padStart(2, '0');
+    const d = String(weekAgo.getDate()).padStart(2, '0');
+    const weekStart = new Date(`${y}-${m}-${d}T00:00:00.000-03:00`);
+
+    const professionals = await db.professional.findMany({
+      include: {
+        appointments: {
+          where: {
+            status: 'CONFIRMED',
+            OR: [
+              { payoutStatus: 'UNSETTLED' },
+              {
+                payoutStatus: 'SETTLED',
+                OR: [{ paidAt: { gte: weekStart } }, { date: { gte: weekStart } }],
+              },
+            ],
+          },
+          orderBy: { date: 'asc' },
+        },
+      },
+    });
+
+    let totalPendingToPay = 0;
+    let totalPendingProfessionals = 0;
+    let totalPaidThisWeek = 0;
+
+    const rows: ProfessionalClosingRow[] = professionals
+      .filter((p) => p.active || p.appointments.length > 0)
+      .map((p) => {
+        const rate = p.commissionRate ?? 0.6;
+        const unsettled = p.appointments.filter((a) => a.payoutStatus === 'UNSETTLED');
+        const settledWeek = p.appointments.filter((a) => a.payoutStatus === 'SETTLED');
+
+        const unsettledGross = unsettled.reduce((acc, cur) => acc + cur.pricePaid, 0);
+        const unsettledCommission = unsettledGross * rate;
+        const unsettledSalon = unsettledGross * (1 - rate);
+
+        const settledThisWeekCommission = settledWeek.reduce(
+          (acc, cur) => acc + cur.pricePaid * rate,
+          0
+        );
+
+        if (unsettledCommission > 0) {
+          totalPendingToPay += unsettledCommission;
+          totalPendingProfessionals += 1;
+        }
+        totalPaidThisWeek += settledThisWeekCommission;
+
+        const latestSettled =
+          settledWeek.length > 0
+            ? [...settledWeek].sort((a, b) => {
+                const ta = (a.paidAt ?? a.updatedAt).getTime();
+                const tb = (b.paidAt ?? b.updatedAt).getTime();
+                return tb - ta;
+              })[0]
+            : null;
+
+        return {
+          professionalId: p.id,
+          name: p.name,
+          type: p.type,
+          active: p.active,
+          pixKey: p.pixKey,
+          phone: p.phone,
+          commissionRate: rate,
+          unsettledCount: unsettled.length,
+          unsettledGross,
+          unsettledCommission,
+          unsettledSalon,
+          oldestUnsettledDate: unsettled[0]?.date.toISOString() ?? null,
+          newestUnsettledDate:
+            unsettled[unsettled.length - 1]?.date.toISOString() ?? null,
+          settledThisWeekCount: settledWeek.length,
+          settledThisWeekCommission,
+          lastPaymentMethod: latestSettled?.paymentMethod ?? null,
+          lastPaidAt: latestSettled
+            ? (latestSettled.paidAt ?? latestSettled.updatedAt).toISOString()
+            : null,
+        };
+      })
+      .sort((a, b) => {
+        // Pending payouts first, then specialty order, then name
+        if (a.unsettledCount > 0 && b.unsettledCount === 0) return -1;
+        if (a.unsettledCount === 0 && b.unsettledCount > 0) return 1;
+        const diff = (SPECIALTY_ORDER[a.type] ?? 9) - (SPECIALTY_ORDER[b.type] ?? 9);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name, 'pt-BR');
+      });
+
+    return {
+      success: true,
+      data: {
+        totalPendingToPay,
+        totalPendingProfessionals,
+        totalPaidThisWeek,
+        rows,
+      },
+    };
+  } catch (error) {
+    console.error('Error loading weekly closing summary:', error);
+    return { success: false, error: 'Erro ao carregar folha de fechamento semanal.' };
+  }
+}
+
 export async function getUnsettledAppointments(professionalId: string) {
   try {
     const session = await getSession();
@@ -156,18 +317,12 @@ export async function getUnsettledAppointments(professionalId: string) {
       throw new Error('Apenas administradores podem gerenciar pagamentos de profissionais.');
     }
 
-    const startOfWeek = new Date();
-    startOfWeek.setUTCDate(startOfWeek.getUTCDate() - 7); // Previous 7 days
-    startOfWeek.setUTCHours(0, 0, 0, 0);
-
+    // Fetch ALL confirmed & unsettled appointments so nothing unpaid ever gets left behind
     const appointments = await db.appointment.findMany({
       where: {
         professionalId,
         status: 'CONFIRMED',
         payoutStatus: 'UNSETTLED',
-        date: {
-          gte: startOfWeek,
-        },
       },
       include: {
         service: true,
@@ -198,17 +353,25 @@ export async function settlePayout(
     }
 
     if (settlements.length === 0) {
-      return { success: false, error: 'Nenhum atendimento para liquidar.' };
+      return { success: false, error: 'Selecione ao menos um atendimento para liquidar.' };
     }
 
+    const paidAt = new Date();
+
+    // Atomic double-payment guard: only updates appointments still UNSETTLED
     await db.$transaction(
       settlements.map((item) =>
-        db.appointment.update({
-          where: { id: item.id },
+        db.appointment.updateMany({
+          where: {
+            id: item.id,
+            status: 'CONFIRMED',
+            payoutStatus: 'UNSETTLED',
+          },
           data: {
             pricePaid: item.pricePaid,
             payoutStatus: 'SETTLED',
             paymentMethod,
+            paidAt,
           },
         })
       )
@@ -221,5 +384,31 @@ export async function settlePayout(
   } catch (error) {
     console.error('Error settling payout:', error);
     return { success: false, error: 'Erro ao registrar pagamento de comissão.' };
+  }
+}
+
+export async function reopenPayout(appointmentId: string) {
+  try {
+    const session = await getSession();
+    if (!session || session.role !== 'ADMIN') {
+      return { success: false, error: 'Apenas administradoras podem reabrir um repasse.' };
+    }
+
+    await db.appointment.update({
+      where: { id: appointmentId },
+      data: {
+        payoutStatus: 'UNSETTLED',
+        paymentMethod: null,
+        paidAt: null,
+      },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/billing');
+    revalidatePath('/dashboard/team');
+    return { success: true };
+  } catch (error) {
+    console.error('Error reopening payout:', error);
+    return { success: false, error: 'Erro ao reabrir repasse.' };
   }
 }

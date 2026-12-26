@@ -106,6 +106,7 @@ model Appointment {
   recurrence     RecurrenceType    @default(NONE)
   payoutStatus   PayoutStatus      @default(UNSETTLED)
   paymentMethod  String? // PIX, CREDIT_CARD, DEBIT_CARD, CASH
+  paidAt         DateTime?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 }

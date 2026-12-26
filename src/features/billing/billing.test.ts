@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getBillingReport, getUnsettledAppointments, settlePayout } from './actions';
+import {
+  getBillingReport,
+  getWeeklyClosingSummary,
+  getUnsettledAppointments,
+  settlePayout,
+  reopenPayout,
+} from './actions';
 import { db } from '@/lib/db';
 import * as auth from '@/features/auth/actions';
 
@@ -209,6 +215,108 @@ describe('Billing & Commissions Server Actions', () => {
 
       expect(res.success).toBe(true);
       expect(db.$transaction).toHaveBeenCalled();
+    });
+  });
+
+  describe('getWeeklyClosingSummary & reopenPayout', () => {
+    it('should restrict weekly closing board to ADMIN only', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'p-thais',
+      });
+
+      const res = await getWeeklyClosingSummary();
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('Apenas administradoras');
+    });
+
+    it('should aggregate unsettled and paid totals per professional sorted with pending first', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      const now = new Date();
+      vi.spyOn(db.professional, 'findMany').mockResolvedValue([
+        {
+          id: 'p-dora',
+          name: 'Dora',
+          type: 'HAIRDRESSER',
+          active: true,
+          pixKey: 'dora@pix',
+          phone: null,
+          commissionRate: 0.5,
+          appointments: [
+            {
+              id: 'a-paid',
+              date: now,
+              updatedAt: now,
+              paidAt: now,
+              pricePaid: 100,
+              payoutStatus: 'SETTLED',
+              paymentMethod: 'PIX',
+            },
+          ],
+        },
+        {
+          id: 'p-thais',
+          name: 'Thais',
+          type: 'MANICURE',
+          active: true,
+          pixKey: 'thais@pix',
+          phone: null,
+          commissionRate: 0.65,
+          appointments: [
+            {
+              id: 'a-open',
+              date: now,
+              updatedAt: now,
+              paidAt: null,
+              pricePaid: 200,
+              payoutStatus: 'UNSETTLED',
+              paymentMethod: null,
+            },
+          ],
+        },
+      ] as any);
+
+      const res = await getWeeklyClosingSummary();
+      expect(res.success).toBe(true);
+      expect(res.data?.totalPendingToPay).toBe(130); // 200 * 0.65
+      expect(res.data?.totalPendingProfessionals).toBe(1);
+      expect(res.data?.totalPaidThisWeek).toBe(50); // 100 * 0.5
+      // Pending professional sorted first
+      expect(res.data?.rows[0].name).toBe('Thais');
+      expect(res.data?.rows[0].unsettledCommission).toBe(130);
+      expect(res.data?.rows[1].name).toBe('Dora');
+      expect(res.data?.rows[1].settledThisWeekCommission).toBe(50);
+    });
+
+    it('should allow ADMIN to reopen a settled payout if marked by mistake', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'update').mockResolvedValue({ id: 'a-paid', payoutStatus: 'UNSETTLED' } as any);
+
+      const res = await reopenPayout('a-paid');
+      expect(res.success).toBe(true);
+      expect(db.appointment.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'a-paid' },
+          data: { payoutStatus: 'UNSETTLED', paymentMethod: null, paidAt: null },
+        })
+      );
     });
   });
 });
