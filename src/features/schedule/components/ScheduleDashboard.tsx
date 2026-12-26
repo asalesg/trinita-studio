@@ -106,8 +106,14 @@ interface ResizeState {
 
 const BOARD_START_MINUTES = 7 * 60; // 07:00
 const BOARD_END_MINUTES = 22 * 60; // 22:00 (last slot starts at 22:00, ends 22:15)
+const PRIME_START_MINUTES = 8 * 60 + 30; // 08:30 (início do expediente padrão)
+const PRIME_END_MINUTES = 19 * 60 + 30; // 19:30 (fim do expediente padrão)
 const SLOT_STEP_MINUTES = 15;
 const DESKTOP_ROW_PX = 24;
+
+function isSeasonalSlot(slotMins: number): boolean {
+  return slotMins < PRIME_START_MINUTES || slotMins > PRIME_END_MINUTES;
+}
 
 // 61 slots: 07:00, 07:15, 07:30, 07:45 ... 22:00
 const TIME_SLOTS: string[] = (() => {
@@ -1326,28 +1332,46 @@ export default function ScheduleDashboard({
                 )
               ) : (
                 // Full chronological timeline (free + occupied slots)
-                mobileTimeline.map(({ slot, startingApps, freeProfs }) => {
+                mobileTimeline.map(({ slot, slotMins, startingApps, freeProfs }) => {
                   const defaultFreeProfId =
                     mobileProfFilter !== 'all'
                       ? mobileProfFilter
                       : freeProfs[0]?.id || displayedProfessionals[0]?.id || '';
+                  const seasonal = isSeasonalSlot(slotMins);
 
                   if (startingApps.length === 0) {
-                    // Free slot row
+                    // Free slot row (extra compact for seasonal hours < 08:30 or > 19:30)
                     return isReadOnly ? (
                       <div
                         key={slot}
-                        className="px-3.5 py-2 flex items-center justify-between gap-3 bg-card"
+                        className={cn(
+                          'px-3.5 flex items-center justify-between gap-3',
+                          seasonal ? 'py-1 bg-secondary/25 opacity-70' : 'py-2 bg-card'
+                        )}
                       >
-                        <span className="w-12 text-xs font-medium tabular-nums text-muted-foreground">
+                        <span
+                          className={cn(
+                            'w-12 tabular-nums text-muted-foreground',
+                            seasonal ? 'text-[10px]' : 'text-xs font-medium'
+                          )}
+                        >
                           {slot}
                         </span>
-                        <span className="flex-1 text-xs text-confirmed-fg/80 font-medium">
-                          {freeProfs.length > 0
-                            ? mobileFilteredProfessionals.length > 1
-                              ? `Disponível (${freeProfs.length})`
-                              : 'Horário livre'
-                            : 'Ocupado'}
+                        <span
+                          className={cn(
+                            'flex-1 font-medium',
+                            seasonal
+                              ? 'text-[10px] text-muted-foreground/75'
+                              : 'text-xs text-confirmed-fg/80'
+                          )}
+                        >
+                          {seasonal
+                            ? 'Horário sazonal'
+                            : freeProfs.length > 0
+                              ? mobileFilteredProfessionals.length > 1
+                                ? `Disponível (${freeProfs.length})`
+                                : 'Horário livre'
+                              : 'Ocupado'}
                         </span>
                       </div>
                     ) : (
@@ -1355,21 +1379,43 @@ export default function ScheduleDashboard({
                         key={slot}
                         type="button"
                         onClick={() => openBookingModal(slot, defaultFreeProfId)}
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-secondary/45 active:bg-secondary/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        className={cn(
+                          'w-full px-3.5 flex items-center justify-between gap-3 text-left hover:bg-secondary/45 active:bg-secondary/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                          seasonal ? 'py-1 bg-secondary/20' : 'py-2.5'
+                        )}
                       >
-                        <span className="w-12 text-xs font-semibold tabular-nums text-muted-foreground">
+                        <span
+                          className={cn(
+                            'w-12 tabular-nums text-muted-foreground',
+                            seasonal ? 'text-[10px] font-medium opacity-75' : 'text-xs font-semibold'
+                          )}
+                        >
                           {slot}
                         </span>
-                        <span className="flex-1 text-xs text-muted-foreground/85">
-                          {freeProfs.length > 0
-                            ? mobileFilteredProfessionals.length > 1
-                              ? `Livre (${freeProfs.length} ${freeProfs.length === 1 ? 'profissional' : 'profissionais'})`
-                              : 'Horário livre'
-                            : 'Todas ocupadas neste horário'}
+                        <span
+                          className={cn(
+                            'flex-1',
+                            seasonal
+                              ? 'text-[10px] text-muted-foreground/65'
+                              : 'text-xs text-muted-foreground/85'
+                          )}
+                        >
+                          {seasonal
+                            ? 'Horário sazonal (extra)'
+                            : freeProfs.length > 0
+                              ? mobileFilteredProfessionals.length > 1
+                                ? `Livre (${freeProfs.length} ${freeProfs.length === 1 ? 'profissional' : 'profissionais'})`
+                                : 'Horário livre'
+                              : 'Todas ocupadas neste horário'}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary shrink-0">
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          Agendar
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 font-semibold text-primary shrink-0',
+                            seasonal ? 'text-[10px] opacity-75' : 'text-[11px]'
+                          )}
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          {!seasonal && 'Agendar'}
                         </span>
                       </button>
                     );
@@ -1561,32 +1607,50 @@ export default function ScheduleDashboard({
 
                   <tbody>
                     {TIME_SLOTS.map((slot, slotIdx) => {
+                      const slotMins = BOARD_START_MINUTES + slotIdx * SLOT_STEP_MINUTES;
                       const isHour = slot.endsWith(':00');
                       const isHalfHour = slot.endsWith(':30');
+                      const rowHasBooking = displayedProfessionals.some(
+                        (p) =>
+                          scheduleGridMap.starts.has(`${p.id}:${slotIdx}`) ||
+                          scheduleGridMap.covered.has(`${p.id}:${slotIdx}`)
+                      );
+                      const isSlimSeasonal = isSeasonalSlot(slotMins) && !rowHasBooking;
 
                       return (
                         <tr
                           key={slot}
                           className={cn(
-                            'h-6',
+                            isSlimSeasonal ? 'h-3.5' : 'h-6',
                             isHour
                               ? 'border-t border-border/80'
                               : isHalfHour
                                 ? 'border-t border-border/45'
-                                : 'border-t border-dashed border-border/30'
+                                : 'border-t border-dashed border-border/25'
                           )}
                         >
                           <td
                             className={cn(
-                              'bg-card text-center tabular-nums border-r border-border px-1 select-none align-middle leading-none',
-                              isHour
-                                ? 'text-[11px] font-semibold text-foreground/80'
-                                : isHalfHour
-                                  ? 'text-[10px] font-medium text-muted-foreground'
-                                  : 'text-[9px] text-muted-foreground/55'
+                              'text-center tabular-nums border-r border-border px-1 select-none align-middle leading-none',
+                              isSlimSeasonal
+                                ? 'bg-secondary/30 text-[9px] text-muted-foreground/45'
+                                : cn(
+                                    'bg-card',
+                                    isHour
+                                      ? 'text-[11px] font-semibold text-foreground/80'
+                                      : isHalfHour
+                                        ? 'text-[10px] font-medium text-muted-foreground'
+                                        : 'text-[9px] text-muted-foreground/55'
+                                  )
                             )}
                           >
-                            {isHour || isHalfHour ? slot : `:${slot.slice(3)}`}
+                            {isSlimSeasonal
+                              ? isHour || isHalfHour
+                                ? slot
+                                : ''
+                              : isHour || isHalfHour
+                                ? slot
+                                : `:${slot.slice(3)}`}
                           </td>
 
                           {displayedProfessionals.map((prof, idx) => {
@@ -1702,19 +1766,24 @@ export default function ScheduleDashboard({
                               );
                             }
 
-                            // Empty 15-min slot cell
+                            // Empty 15-min slot cell (slim for seasonal hours < 08:30 or > 19:30)
                             return (
                               <td
                                 key={prof.id}
                                 className={cn(
                                   'border-r last:border-r-0 border-border/55 px-0.5 py-0 align-middle',
-                                  getAreaCellClass(colType),
+                                  isSlimSeasonal ? 'bg-secondary/20' : getAreaCellClass(colType),
                                   areaDivider && 'border-r-2 border-r-border'
                                 )}
                               >
                                 {isReadOnly ? (
-                                  <div className="w-full h-5 rounded-sm flex items-center justify-center text-[9px] text-confirmed-fg/65 font-medium select-none">
-                                    {isHour || isHalfHour ? 'Livre' : ''}
+                                  <div
+                                    className={cn(
+                                      'w-full rounded-sm flex items-center justify-center text-[9px] text-confirmed-fg/65 font-medium select-none',
+                                      isSlimSeasonal ? 'h-3' : 'h-5'
+                                    )}
+                                  >
+                                    {!isSlimSeasonal && (isHour || isHalfHour) ? 'Livre' : ''}
                                   </div>
                                 ) : (
                                   <button
@@ -1722,12 +1791,16 @@ export default function ScheduleDashboard({
                                     onClick={() => openBookingModal(slot, prof.id)}
                                     aria-label={`Agendar ${prof.name} às ${slot}`}
                                     className={cn(
-                                      'w-full h-5 rounded-sm flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group',
+                                      'w-full rounded-sm flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group',
+                                      isSlimSeasonal ? 'h-3' : 'h-5',
                                       getAreaSlotHoverClass(colType)
                                     )}
                                   >
                                     <Plus
-                                      className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+                                      className={cn(
+                                        'text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity',
+                                        isSlimSeasonal ? 'h-2.5 w-2.5' : 'h-3 w-3'
+                                      )}
                                       aria-hidden="true"
                                     />
                                   </button>
