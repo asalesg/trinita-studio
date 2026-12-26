@@ -27,6 +27,12 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
 
+  /* Brand & WhatsApp accents */
+  --color-brand-gold: var(--brand-gold);
+  --color-whatsapp-bg: var(--whatsapp-bg);
+  --color-whatsapp-hover: var(--whatsapp-hover);
+  --color-whatsapp-fg: var(--whatsapp-fg);
+
   /* Semantic studio palette */
   --color-manicure-bg: var(--manicure-bg);
   --color-manicure-fg: var(--manicure-fg);
@@ -59,99 +65,109 @@
 
 :root {
   color-scheme: light;
-  --background: #F7F6F2;
-  --foreground: #181A1B;
+  --background: #FAF7FC;
+  --foreground: #23192D;
   --card: #FFFFFF;
-  --card-foreground: #181A1B;
+  --card-foreground: #23192D;
   --popover: #FFFFFF;
-  --popover-foreground: #181A1B;
-  --primary: #235347;
-  --primary-foreground: #F7F6F2;
-  --secondary: #EFECE4;
-  --secondary-foreground: #181A1B;
-  --muted: #EFECE4;
-  --muted-foreground: #5C6366;
-  --accent: #E8F0ED;
-  --accent-foreground: #1A3F36;
-  --destructive: #B9382C;
-  --border: #E5E2DA;
-  --input: #DDD9CE;
-  --ring: #235347;
+  --popover-foreground: #23192D;
+  --primary: #742987;
+  --primary-foreground: #FAF7FC;
+  --secondary: #F2EAF7;
+  --secondary-foreground: #23192D;
+  --muted: #F2EAF7;
+  --muted-foreground: #675874;
+  --accent: #EDE0F5;
+  --accent-foreground: #531C63;
+  --destructive: #B93848;
+  --border: #E6D9F0;
+  --input: #D9C6E8;
+  --ring: #8E44AD;
   --radius: 0.75rem;
 
-  --manicure-bg: #FCEAF0;
-  --manicure-fg: #9D3B5B;
-  --manicure-border: #F0C2D1;
-  --manicure-col: #FFF8FA;
-  --manicure-head: #FDF0F4;
+  --brand-gold: #C99738;
+  --whatsapp-bg: #1EA853;
+  --whatsapp-hover: #188F45;
+  --whatsapp-fg: #FFFFFF;
 
-  --hair-bg: #E8F1FA;
-  --hair-fg: #2B5478;
-  --hair-border: #C2D8EE;
-  --hair-col: #F7FAFE;
-  --hair-head: #EDF4FC;
+  --manicure-bg: #FCEBF3;
+  --manicure-fg: #9A3063;
+  --manicure-border: #F2C4DA;
+  --manicure-col: #FFF8FB;
+  --manicure-head: #FDEFF6;
 
-  --depilation-bg: #F2EAF9;
-  --depilation-fg: #5E3A78;
-  --depilation-border: #D9C4EC;
-  --depilation-col: #FAF8FE;
-  --depilation-head: #F3EEFB;
+  --hair-bg: #ECEEFE;
+  --hair-fg: #3B438A;
+  --hair-border: #C9CEF7;
+  --hair-col: #F8F9FF;
+  --hair-head: #F0F2FE;
 
-  --confirmed-bg: #ECF8F3;
-  --confirmed-fg: #1B6B4F;
-  --confirmed-border: #BCE4D3;
+  --depilation-bg: #F3E8FA;
+  --depilation-fg: #6E2882;
+  --depilation-border: #DEC2EF;
+  --depilation-col: #FBF7FE;
+  --depilation-head: #F4ECFB;
 
-  --pending-bg: #FEF6EB;
-  --pending-fg: #9A580A;
-  --pending-border: #F2D7AF;
+  --confirmed-bg: #EFE4F7;
+  --confirmed-fg: #5B1E6E;
+  --confirmed-border: #D4B5E8;
+
+  --pending-bg: #FDF5E6;
+  --pending-fg: #8F5B0A;
+  --pending-border: #EDD4A2;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #111313;
-  --foreground: #F2F0EB;
-  --card: #181B1B;
-  --card-foreground: #F2F0EB;
-  --popover: #181B1B;
-  --popover-foreground: #F2F0EB;
-  --primary: #5AA892;
-  --primary-foreground: #0D1815;
-  --secondary: #222626;
-  --secondary-foreground: #F2F0EB;
-  --muted: #1E2222;
-  --muted-foreground: #9BA3A6;
-  --accent: #1B2C27;
-  --accent-foreground: #A8DFCF;
-  --destructive: #E05A4E;
-  --border: #282C2B;
-  --input: #323736;
-  --ring: #5AA892;
+  --background: #120E17;
+  --foreground: #F5EFFA;
+  --card: #1A1422;
+  --card-foreground: #F5EFFA;
+  --popover: #1A1422;
+  --popover-foreground: #F5EFFA;
+  --primary: #B87FD1;
+  --primary-foreground: #180D21;
+  --secondary: #251C30;
+  --secondary-foreground: #F5EFFA;
+  --muted: #21192B;
+  --muted-foreground: #A99AB8;
+  --accent: #2E203D;
+  --accent-foreground: #E4C7F5;
+  --destructive: #E56474;
+  --border: #342644;
+  --input: #413054;
+  --ring: #B87FD1;
 
-  --manicure-bg: #2E1A22;
-  --manicure-fg: #F2A8C0;
-  --manicure-border: #522A3A;
-  --manicure-col: #1D171A;
-  --manicure-head: #251B20;
+  --brand-gold: #DDB257;
+  --whatsapp-bg: #1FA855;
+  --whatsapp-hover: #198E47;
+  --whatsapp-fg: #FFFFFF;
 
-  --hair-bg: #182633;
-  --hair-fg: #9EC5E6;
-  --hair-border: #2A4257;
-  --hair-col: #161C21;
-  --hair-head: #1B232B;
+  --manicure-bg: #311A27;
+  --manicure-fg: #F5A8CC;
+  --manicure-border: #592C44;
+  --manicure-col: #1E151B;
+  --manicure-head: #271923;
 
-  --depilation-bg: #261B30;
-  --depilation-fg: #CFAEE8;
-  --depilation-border: #433054;
-  --depilation-col: #1A1720;
-  --depilation-head: #211C29;
+  --hair-bg: #1B1E38;
+  --hair-fg: #B3BBF7;
+  --hair-border: #323763;
+  --hair-col: #161724;
+  --hair-head: #1D1E30;
 
-  --confirmed-bg: #142821;
-  --confirmed-fg: #82D6B8;
-  --confirmed-border: #224B3D;
+  --depilation-bg: #291836;
+  --depilation-fg: #DCB4F2;
+  --depilation-border: #4C2C63;
+  --depilation-col: #1B1424;
+  --depilation-head: #231930;
 
-  --pending-bg: #2B2113;
-  --pending-fg: #F0C078;
-  --pending-border: #4E3A1E;
+  --confirmed-bg: #2A1938;
+  --confirmed-fg: #DFB7F5;
+  --confirmed-border: #53316E;
+
+  --pending-bg: #2D2212;
+  --pending-fg: #F2C572;
+  --pending-border: #543E1D;
 }
 
 @layer base {

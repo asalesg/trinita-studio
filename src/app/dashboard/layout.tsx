@@ -2,11 +2,12 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getSession, logout } from '@/features/auth/actions';
-import { LogOut, Scissors, ShieldCheck, UserCheck, Eye } from 'lucide-react';
+import { LogOut, ShieldCheck, UserCheck, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ThemeToggle from '@/components/ThemeToggle';
 import DashboardNav from '@/components/DashboardNav';
 import ChangePasswordButton from '@/components/ChangePasswordDialog';
+import TrinitaLogo from '@/components/TrinitaLogo';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -52,20 +53,10 @@ export default async function DashboardLayout({ children }: DashboardLayoutProps
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link
             href="/dashboard"
-            className="flex items-center gap-2.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
-            translate="no"
+            className="flex items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+            aria-label="Trinitá Studio — Início"
           >
-            <span className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-              <Scissors className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="flex flex-col">
-              <span className="font-display text-xl font-semibold tracking-tight leading-none text-foreground">
-                Trinitá Studio
-              </span>
-              <span className="text-[11px] text-muted-foreground leading-none mt-1">
-                Agenda &amp; Comissões
-              </span>
-            </span>
+            <TrinitaLogo variant="header" />
           </Link>
 
           <DashboardNav role={session.role} professionalId={session.professionalId} />

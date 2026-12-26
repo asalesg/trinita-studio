@@ -1,4 +1,3 @@
-'use strict';
 'use server';
 
 import { db } from '@/lib/db';
@@ -20,15 +19,16 @@ export async function getClients(search?: string): Promise<ClientOption[]> {
     }
 
     const q = search?.trim().toLowerCase() ?? '';
-    const savedClients = await db.client.findMany({
-      orderBy: { name: 'asc' },
-    });
-
-    const pastAppointments = await db.appointment.findMany({
-      select: { clientName: true, clientPhone: true },
-      distinct: ['clientName', 'clientPhone'],
-      orderBy: { clientName: 'asc' },
-    });
+    const [savedClients, pastAppointments] = await Promise.all([
+      db.client.findMany({
+        orderBy: { name: 'asc' },
+      }),
+      db.appointment.findMany({
+        select: { clientName: true, clientPhone: true },
+        orderBy: { date: 'desc' },
+        take: 500,
+      }),
+    ]);
 
     const byKey = new Map<string, ClientOption>();
 

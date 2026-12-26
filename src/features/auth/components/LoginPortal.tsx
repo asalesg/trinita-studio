@@ -13,7 +13,6 @@ import {
   Users,
   Eye,
   ArrowRight,
-  Scissors,
   Loader2,
   Mail,
   Lock,
@@ -22,6 +21,7 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
+import TrinitaLogo from '@/components/TrinitaLogo';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -176,15 +176,8 @@ export default function LoginPortal({ demoModeEnabled }: LoginPortalProps) {
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-background text-foreground">
       {/* Left editorial brand panel */}
       <section className="lg:col-span-5 bg-primary text-primary-foreground p-8 sm:p-12 lg:p-14 flex flex-col justify-between gap-10">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3" translate="no">
-            <span className="w-10 h-10 rounded-full border border-primary-foreground/25 flex items-center justify-center">
-              <Scissors className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="font-display text-2xl font-semibold tracking-tight">
-              Trinitá Studio
-            </span>
-          </div>
+        <div className="flex items-start justify-between">
+          <TrinitaLogo variant="hero" inverted />
           <div className="lg:hidden">
             <ThemeToggle />
           </div>

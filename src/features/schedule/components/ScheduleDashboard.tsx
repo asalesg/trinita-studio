@@ -86,6 +86,7 @@ interface ScheduleDashboardProps {
   session: UserSession;
   initialProfessionals: Professional[];
   initialServices: Service[];
+  initialClients?: ClientOption[];
 }
 
 interface AppointmentWithRelations extends Appointment {
@@ -146,6 +147,7 @@ export default function ScheduleDashboard({
   session,
   initialProfessionals,
   initialServices,
+  initialClients = [],
 }: ScheduleDashboardProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [appointments, setAppointments] = useState<AppointmentWithRelations[]>([]);
@@ -190,8 +192,9 @@ export default function ScheduleDashboard({
   const [formError, setFormError] = useState<string | null>(null);
 
   // Client search & quick registration
-  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [clients, setClients] = useState<ClientOption[]>(initialClients);
   const [clientsLoading, setClientsLoading] = useState(false);
+  const [clientsError, setClientsError] = useState<string | null>(null);
   const [clientSearch, setClientSearch] = useState('');
   const [showClientSuggestions, setShowClientSuggestions] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -449,13 +452,24 @@ export default function ScheduleDashboard({
     [selectedSlot, bookingDuration]
   );
 
-  const loadClientsList = useCallback(async () => {
-    if (isReadOnly) return;
-    setClientsLoading(true);
-    const list = await getClients();
-    setClients(list);
-    setClientsLoading(false);
-  }, [isReadOnly]);
+  const loadClientsList = useCallback(
+    async (silent = false) => {
+      if (isReadOnly) return;
+      if (!silent) {
+        setClientsLoading(true);
+      }
+      setClientsError(null);
+      try {
+        const list = await getClients();
+        setClients(list);
+      } catch {
+        setClientsError('Não foi possível carregar a lista de clientes.');
+      } finally {
+        setClientsLoading(false);
+      }
+    },
+    [isReadOnly]
+  );
 
   const openBookingModal = (slot: string, profId: string) => {
     const targetProfId = profId || displayedProfessionals[0]?.id || roleProfessionals[0]?.id || '';
@@ -476,7 +490,7 @@ export default function ScheduleDashboard({
     setQuickError(null);
     setFormError(null);
     setIsBookOpen(true);
-    void loadClientsList();
+    void loadClientsList(clients.length > 0);
   };
 
   const filteredClients = useMemo(() => {
@@ -980,7 +994,7 @@ export default function ScheduleDashboard({
                     'confirmation'
                   )
                 }
-                className="rounded-full h-8 px-3.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90"
+                className="rounded-full h-8 px-3.5 text-xs font-semibold bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
               >
                 <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                 {actionFeedback.whatsappSent
@@ -1043,7 +1057,7 @@ export default function ScheduleDashboard({
                       type="button"
                       size="sm"
                       onClick={() => handleOpenWhatsApp(app.id, reminderUrl, 'reminder')}
-                      className="rounded-full h-8 px-3.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 self-start sm:self-center"
+                      className="rounded-full h-8 px-3.5 text-xs font-semibold bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0 shrink-0 self-start sm:self-center"
                     >
                       <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                       Enviar lembrete no WhatsApp
@@ -2195,6 +2209,17 @@ export default function ScheduleDashboard({
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                           Carregando clientes…
                         </div>
+                      ) : clientsError ? (
+                        <div className="px-3.5 py-3 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-destructive">{clientsError}</span>
+                          <button
+                            type="button"
+                            onClick={() => void loadClientsList(false)}
+                            className="font-semibold text-primary hover:underline underline-offset-4 shrink-0"
+                          >
+                            Tentar novamente
+                          </button>
+                        </div>
                       ) : filteredClients.length === 0 ? (
                         <div className="px-3.5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="text-muted-foreground">
@@ -2374,13 +2399,12 @@ export default function ScheduleDashboard({
                         <Button
                           type="button"
                           size="sm"
-                          variant={selectedApp.confirmationSentAt ? 'secondary' : 'outline'}
                           onClick={() =>
                             handleOpenWhatsApp(selectedApp.id, confirmUrl, 'confirmation')
                           }
-                          className="rounded-xl h-8 text-xs font-medium justify-center"
+                          className="rounded-xl h-8 text-xs font-semibold justify-center bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
                         >
-                          <MessageCircle className="h-3.5 w-3.5 mr-1.5 text-primary" aria-hidden="true" />
+                          <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                           {selectedApp.confirmationSentAt
                             ? 'Confirmação enviada ✓'
                             : 'Enviar Confirmação'}
@@ -2390,13 +2414,12 @@ export default function ScheduleDashboard({
                         <Button
                           type="button"
                           size="sm"
-                          variant={selectedApp.reminderSentAt ? 'secondary' : 'outline'}
                           onClick={() =>
                             handleOpenWhatsApp(selectedApp.id, reminderUrl, 'reminder')
                           }
-                          className="rounded-xl h-8 text-xs font-medium justify-center"
+                          className="rounded-xl h-8 text-xs font-semibold justify-center bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
                         >
-                          <Bell className="h-3.5 w-3.5 mr-1.5 text-primary" aria-hidden="true" />
+                          <Bell className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                           {selectedApp.reminderSentAt
                             ? 'Lembrete 2h enviado ✓'
                             : 'Enviar Lembrete 2h'}

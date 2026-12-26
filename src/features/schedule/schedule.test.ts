@@ -414,6 +414,28 @@ describe('Schedule Slice Server Actions', () => {
       expect(res).toEqual([]);
     });
 
+    it('should merge and deduplicate saved clients and past appointment clients for ADMIN', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-a',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.client, 'findMany').mockResolvedValue([
+        { id: 'c1', name: 'Alice Ribeiro', phone: '(11) 98888-1111' },
+      ] as never);
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        { clientName: 'Alice Ribeiro', clientPhone: '(11) 98888-1111' },
+        { clientName: 'Beatriz Costa', clientPhone: '(11) 97777-2222' },
+      ] as never);
+
+      const res = await getClients();
+      expect(res).toHaveLength(2);
+      expect(res.map((c) => c.name)).toEqual(['Alice Ribeiro', 'Beatriz Costa']);
+    });
+
     it('should validate required name and phone on createQuickClient', async () => {
       vi.mocked(auth.getSession).mockResolvedValue({
         id: 'usr-a',

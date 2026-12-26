@@ -18,12 +18,16 @@ export const metadata: Metadata = {
   title: 'Trinitá Studio — Agenda & Gestão',
   description:
     'Gestão de agenda, profissionais, serviços e fechamento de repasses do Trinitá Studio.',
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icon.svg',
+  },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#F7F6F2' },
-    { media: '(prefers-color-scheme: dark)', color: '#111313' },
+    { media: '(prefers-color-scheme: light)', color: '#FAF7FC' },
+    { media: '(prefers-color-scheme: dark)', color: '#120E17' },
   ],
 };
 

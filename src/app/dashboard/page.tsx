@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/features/auth/actions';
 import { getProfessionals, getServices } from '@/features/professionals/actions';
+import { getClients } from '@/features/schedule/actions';
 import ScheduleDashboard from '@/features/schedule/components/ScheduleDashboard';
 
 export default async function DashboardPage() {
@@ -11,9 +12,10 @@ export default async function DashboardPage() {
     redirect('/login');
   }
 
-  const [allProfessionals, services] = await Promise.all([
+  const [allProfessionals, services, initialClients] = await Promise.all([
     getProfessionals(),
     getServices(),
+    session.role === 'CUSTOMER' ? Promise.resolve([]) : getClients(),
   ]);
 
   // Strict server-side RBAC isolation & % hiding
@@ -31,6 +33,7 @@ export default async function DashboardPage() {
       session={session}
       initialProfessionals={safeProfessionals}
       initialServices={services}
+      initialClients={initialClients}
     />
   );
 }
