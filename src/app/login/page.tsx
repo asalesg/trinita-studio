@@ -155,7 +155,7 @@ export default function LoginPage() {
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-base text-foreground">
-                        Thais Almeida
+                        Thais
                       </span>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-manicure-bg text-manicure-fg border border-manicure-border font-medium">
                         Manicure

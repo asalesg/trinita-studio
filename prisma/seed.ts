@@ -30,282 +30,418 @@ async function main() {
   await prisma.professional.deleteMany({});
   await prisma.service.deleteMany({});
 
-  console.log('Criando catálogo completo de serviços (Manicure, Cabeleireira, Depilação)...');
-  // Manicure
-  const manicure = await prisma.service.create({
+  console.log('Criando tabela real de serviços do Trinitá Studio (31 serviços)...');
+
+  // MANICURE E PEDICURE TRADICIONAL
+  const peEMao = await prisma.service.create({
     data: {
-      name: 'Manicure Clássica',
+      name: 'Pé e Mão',
+      category: 'MANICURE',
+      durationMinutes: 90,
+      description: 'Manicure e pedicure tradicional completo.',
+      price: 80.0,
+    },
+  });
+  const mao = await prisma.service.create({
+    data: {
+      name: 'Mão',
       category: 'MANICURE',
       durationMinutes: 45,
-      description: 'Cutilagem detalhada, hidratação e esmaltação tradicional.',
+      description: 'Manicure tradicional completa.',
+      price: 40.0,
+    },
+  });
+  const pe = await prisma.service.create({
+    data: {
+      name: 'Pé',
+      category: 'MANICURE',
+      durationMinutes: 45,
+      description: 'Pedicure tradicional completa.',
       price: 45.0,
     },
   });
-  const pedicure = await prisma.service.create({
+  await prisma.service.create({
     data: {
-      name: 'Pedicure Spa',
+      name: 'Esmaltação Mão',
       category: 'MANICURE',
-      durationMinutes: 50,
-      description: 'Esfoliação suave, cutilagem e esmaltação completa.',
-      price: 55.0,
+      durationMinutes: 25,
+      description: 'Esmaltação tradicional nas mãos.',
+      price: 27.0,
     },
   });
-  const peEMao = await prisma.service.create({
+  await prisma.service.create({
     data: {
-      name: 'Pé e Mão Completo',
+      name: 'Esmaltação Pé',
       category: 'MANICURE',
-      durationMinutes: 90,
-      description: 'Combo tradicional de manicure e pedicure.',
-      price: 90.0,
+      durationMinutes: 25,
+      description: 'Esmaltação tradicional nos pés.',
+      price: 32.0,
     },
   });
+
+  // UNHAS DE GEL (ALONGAMENTOS E ESMALTAÇÃO)
   const esmaltacaoGel = await prisma.service.create({
     data: {
       name: 'Esmaltação em Gel',
       category: 'MANICURE',
       durationMinutes: 60,
-      description: 'Brilho intenso e durabilidade de até 3 semanas.',
-      price: 85.0,
-    },
-  });
-  const fibra = await prisma.service.create({
-    data: {
-      name: 'Alongamento em Fibra de Vidro',
-      category: 'MANICURE',
-      durationMinutes: 120,
-      description: 'Aplicação completa com acabamento natural e resistente.',
-      price: 180.0,
-    },
-  });
-
-  // Cabeleireira
-  const corte = await prisma.service.create({
-    data: {
-      name: 'Corte & Finalização',
-      category: 'HAIRDRESSER',
-      durationMinutes: 60,
-      description: 'Lavagem especial, corte personalizado e escova.',
-      price: 95.0,
-    },
-  });
-  const escovaModelada = await prisma.service.create({
-    data: {
-      name: 'Escova Modelada',
-      category: 'HAIRDRESSER',
-      durationMinutes: 45,
-      description: 'Lavagem e escova com acabamento liso ou ondas suaves.',
-      price: 70.0,
-    },
-  });
-  const escovaHidratacao = await prisma.service.create({
-    data: {
-      name: 'Hidratação Profunda & Escova',
-      category: 'HAIRDRESSER',
-      durationMinutes: 75,
-      description: 'Tratamento nutritivo de reposição hídrica com finalização.',
-      price: 130.0,
-    },
-  });
-  const coloracao = await prisma.service.create({
-    data: {
-      name: 'Coloração & Retoque de Raiz',
-      category: 'HAIRDRESSER',
-      durationMinutes: 90,
-      description: 'Cobertura uniforme de brancos e tonalização.',
-      price: 190.0,
-    },
-  });
-
-  // Depilação
-  const depilSobrancelha = await prisma.service.create({
-    data: {
-      name: 'Design de Sobrancelha na Cera',
-      category: 'DEPILATION',
-      durationMinutes: 30,
-      description: 'Limpeza e alinhamento delicado com cera morna.',
-      price: 40.0,
-    },
-  });
-  const depilAxilas = await prisma.service.create({
-    data: {
-      name: 'Depilação de Axilas',
-      category: 'DEPILATION',
-      durationMinutes: 20,
-      description: 'Cera hipoalergênica de baixa fusão.',
-      price: 35.0,
-    },
-  });
-  const depilMeiaPerna = await prisma.service.create({
-    data: {
-      name: 'Depilação Meia Perna',
-      category: 'DEPILATION',
-      durationMinutes: 30,
-      description: 'Remoção suave com loção calmante pós-depilatória.',
-      price: 55.0,
-    },
-  });
-  const depilVirilha = await prisma.service.create({
-    data: {
-      name: 'Depilação Virilha Completa',
-      category: 'DEPILATION',
-      durationMinutes: 40,
-      description: 'Procedimento seguro com materiais 100% descartáveis.',
-      price: 75.0,
-    },
-  });
-  const depilPernaInteira = await prisma.service.create({
-    data: {
-      name: 'Depilação Perna Inteira',
-      category: 'DEPILATION',
-      durationMinutes: 50,
-      description: 'Perna completa com hidratação calmante final.',
+      description: 'Unhas de gel — esmaltação com brilho e longa duração.',
       price: 90.0,
     },
   });
-
-  console.log('Criando equipe com perfis completos...');
-  const thais = await prisma.professional.create({
+  await prisma.service.create({
     data: {
-      name: 'Thais Almeida',
+      name: 'Banho de Gel',
+      category: 'MANICURE',
+      durationMinutes: 75,
+      description: 'Unhas de gel — blindagem e fortalecimento.',
+      price: 110.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Manutenção (Unhas de Gel)',
+      category: 'MANICURE',
+      durationMinutes: 90,
+      description: 'Unhas de gel — manutenção de alongamento.',
+      price: 150.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Aplicação de F1',
+      category: 'MANICURE',
+      durationMinutes: 120,
+      description: 'Unhas de gel — alongamento no molde F1.',
+      price: 200.0,
+    },
+  });
+  const aplicacaoFibra = await prisma.service.create({
+    data: {
+      name: 'Aplicação de Fibra',
+      category: 'MANICURE',
+      durationMinutes: 120,
+      description: 'Unhas de gel — alongamento em fibra de vidro.',
+      price: 250.0,
+    },
+  });
+
+  // REMOÇÕES E REPAROS
+  await prisma.service.create({
+    data: {
+      name: 'Remoção de Esmalte em Gel',
+      category: 'MANICURE',
+      durationMinutes: 20,
+      description: 'Remoção segura de esmaltação em gel.',
+      price: 16.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Remoção de Banho em Gel',
+      category: 'MANICURE',
+      durationMinutes: 30,
+      description: 'Remoção cuidadosa de banho de gel.',
+      price: 37.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Remoção de Alongamento em Gel',
+      category: 'MANICURE',
+      durationMinutes: 40,
+      description: 'Remoção completa de alongamento em gel.',
+      price: 45.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Reparo de Unha Unitária em Gel',
+      category: 'MANICURE',
+      durationMinutes: 20,
+      description: 'Reparo individual de unha em gel.',
+      price: 10.0,
+    },
+  });
+
+  // DECORAÇÕES E ADICIONAIS
+  await prisma.service.create({
+    data: {
+      name: 'Francesinha Simples',
+      category: 'MANICURE',
+      durationMinutes: 15,
+      description: 'Adicional — acabamento francesinha simples.',
+      price: 5.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Nail Art Simples',
+      category: 'MANICURE',
+      durationMinutes: 15,
+      description: 'Adicional — decoração minimalista.',
+      price: 10.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Nail Art Elaborada',
+      category: 'MANICURE',
+      durationMinutes: 25,
+      description: 'Adicional — decoração artística elaborada.',
+      price: 15.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Encapsulada (Unitária)',
+      category: 'MANICURE',
+      durationMinutes: 20,
+      description: 'Adicional — decoração encapsulada por unha.',
+      price: 15.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Top Coat',
+      category: 'MANICURE',
+      durationMinutes: 10,
+      description: 'Adicional — camada finalizadora de brilho.',
+      price: 18.9,
+    },
+  });
+
+  // SOMBRANCELHAS / DEPILAÇÃO
+  const designSobrancelhas = await prisma.service.create({
+    data: {
+      name: 'Design de Sobrancelhas',
+      category: 'DEPILATION',
+      durationMinutes: 30,
+      description: 'Alinhamento e limpeza de sobrancelhas.',
+      price: 50.0,
+    },
+  });
+
+  // CABELOS (valores a partir dos preços indicados)
+  await prisma.service.create({
+    data: {
+      name: 'Aplicação de Tinta',
+      category: 'HAIRDRESSER',
+      durationMinutes: 60,
+      description: 'Valor a partir do preço indicado.',
+      price: 100.0,
+    },
+  });
+  const tintura = await prisma.service.create({
+    data: {
+      name: 'Tintura',
+      category: 'HAIRDRESSER',
+      durationMinutes: 90,
+      description: 'Valor a partir do preço indicado.',
+      price: 190.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Corte de Franja',
+      category: 'HAIRDRESSER',
+      durationMinutes: 20,
+      description: 'Valor a partir do preço indicado.',
+      price: 25.0,
+    },
+  });
+  const corteFeminino = await prisma.service.create({
+    data: {
+      name: 'Corte Feminino',
+      category: 'HAIRDRESSER',
+      durationMinutes: 60,
+      description: 'Valor a partir do preço indicado.',
+      price: 90.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Corte Masculino',
+      category: 'HAIRDRESSER',
+      durationMinutes: 40,
+      description: 'Valor a partir do preço indicado.',
+      price: 60.0,
+    },
+  });
+  const escova = await prisma.service.create({
+    data: {
+      name: 'Escova',
+      category: 'HAIRDRESSER',
+      durationMinutes: 45,
+      description: 'Valor a partir do preço indicado.',
+      price: 80.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Selagem',
+      category: 'HAIRDRESSER',
+      durationMinutes: 120,
+      description: 'Valor a partir do preço indicado.',
+      price: 180.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Botox',
+      category: 'HAIRDRESSER',
+      durationMinutes: 120,
+      description: 'Valor a partir do preço indicado.',
+      price: 170.0,
+    },
+  });
+  const hidratacao = await prisma.service.create({
+    data: {
+      name: 'Hidratação',
+      category: 'HAIRDRESSER',
+      durationMinutes: 60,
+      description: 'Valor a partir do preço indicado.',
+      price: 160.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Progressiva',
+      category: 'HAIRDRESSER',
+      durationMinutes: 150,
+      description: 'Valor a partir do preço indicado.',
+      price: 270.0,
+    },
+  });
+  await prisma.service.create({
+    data: {
+      name: 'Luzes',
+      category: 'HAIRDRESSER',
+      durationMinutes: 180,
+      description: 'Valor a partir do preço indicado.',
+      price: 270.0,
+    },
+  });
+
+  console.log('Criando equipe real do Trinitá Studio (sem sobrenome)...');
+  // Manicures: Iram, Rute, Néia e Thais
+  const iram = await prisma.professional.create({
+    data: {
+      name: 'Iram',
       type: 'MANICURE',
-      phone: '(11) 99124-3380',
-      email: 'thais.almeida@trinitastudio.com.br',
-      document: '34.812.904/0001-55 (MEI)',
-      pixKey: 'thais.almeida@trinitastudio.com.br',
-      bio: 'Especialista em esmaltação em gel, nail art minimalista e alongamento em fibra de vidro.',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Manicure especialista em cutilagem e esmaltação.',
       commissionRate: 0.6,
-      joinedAt: saoPauloMonthDate(14, 10, 9),
+      joinedAt: saoPauloMonthDate(12, 10, 9),
+    },
+  });
+
+  const rute = await prisma.professional.create({
+    data: {
+      name: 'Rute',
+      type: 'MANICURE',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Manicure e pedicure tradicional.',
+      commissionRate: 0.6,
+      joinedAt: saoPauloMonthDate(15, 5, 9),
     },
   });
 
   const neia = await prisma.professional.create({
     data: {
-      name: 'Néia Santos',
+      name: 'Néia',
       type: 'MANICURE',
-      phone: '(11) 99410-8821',
-      email: 'neia@trinitastudio.com.br',
-      document: '21.540.118/0001-12 (MEI)',
-      pixKey: '(11) 99410-8821',
-      bio: 'Sócia-administradora e especialista em manicure clássica e spa dos pés.',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Sócia-administradora e manicure.',
       commissionRate: 0.6,
       joinedAt: saoPauloMonthDate(24, 5, 9),
     },
   });
 
-  const vivi = await prisma.professional.create({
+  const thais = await prisma.professional.create({
     data: {
-      name: 'Vivi Souza',
-      type: 'HAIRDRESSER',
-      phone: '(11) 98744-1209',
-      email: 'vivi.souza@trinitastudio.com.br',
-      document: '41.209.773/0001-89 (MEI)',
-      pixKey: '41.209.773/0001-89',
-      bio: 'Cabeleireira especialista em cortes femininos, colorimetria e mechas.',
+      name: 'Thais',
+      type: 'MANICURE',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Especialista em unhas de gel, fibra e nail art.',
       commissionRate: 0.6,
-      joinedAt: saoPauloMonthDate(18, 15, 9),
+      joinedAt: saoPauloMonthDate(14, 10, 9),
     },
   });
 
+  // Cabeleireiras: Dora e Vivi
   const dora = await prisma.professional.create({
     data: {
-      name: 'Dora Lima',
+      name: 'Dora',
       type: 'HAIRDRESSER',
-      phone: '(11) 98233-6540',
-      email: 'dora.lima@trinitastudio.com.br',
-      document: '29.665.301/0001-04 (MEI)',
-      pixKey: 'dora.lima@pix.com.br',
-      bio: 'Especialista em tratamentos capilares, cronograma de reconstrução e escovas.',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Cabeleireira especialista em tratamentos e escovas.',
       commissionRate: 0.6,
       joinedAt: saoPauloMonthDate(11, 3, 9),
     },
   });
 
-  const camila = await prisma.professional.create({
+  const vivi = await prisma.professional.create({
     data: {
-      name: 'Camila Rocha',
+      name: 'Vivi',
+      type: 'HAIRDRESSER',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Cabeleireira especialista em cortes, tintura e luzes.',
+      commissionRate: 0.6,
+      joinedAt: saoPauloMonthDate(18, 15, 9),
+    },
+  });
+
+  // Depilação: Rosa
+  const rosa = await prisma.professional.create({
+    data: {
+      name: 'Rosa',
       type: 'DEPILATION',
-      phone: '(11) 99602-4511',
-      email: 'camila.rocha@trinitastudio.com.br',
-      document: '48.990.112/0001-37 (MEI)',
-      pixKey: '(11) 99602-4511',
-      bio: 'Depiladora especializada em cera morna hipoalergênica e design de sobrancelhas.',
+      phone: null,
+      email: null,
+      document: null,
+      pixKey: null,
+      bio: 'Especialista em depilação e design de sobrancelhas.',
       commissionRate: 0.6,
       joinedAt: saoPauloMonthDate(9, 12, 9),
     },
   });
 
-  console.log('Criando usuários (Rô, Néia, Thais e Visitante)...');
-  await prisma.user.create({
-    data: {
-      username: 'ro',
-      name: 'Rô (Administradora)',
-      role: 'ADMIN',
-    },
+  console.log('Criando usuários de acesso (Rô, Néia, equipe e Visitante)...');
+  await prisma.user.createMany({
+    data: [
+      { username: 'ro', name: 'Rô', role: 'ADMIN' },
+      { username: 'neia', name: 'Néia', role: 'ADMIN', professionalId: neia.id },
+      { username: 'admin', name: 'Rô', role: 'ADMIN' },
+      { username: 'thais', name: 'Thais', role: 'PROFESSIONAL', professionalId: thais.id },
+      { username: 'iram', name: 'Iram', role: 'PROFESSIONAL', professionalId: iram.id },
+      { username: 'rute', name: 'Rute', role: 'PROFESSIONAL', professionalId: rute.id },
+      { username: 'dora', name: 'Dora', role: 'PROFESSIONAL', professionalId: dora.id },
+      { username: 'vivi', name: 'Vivi', role: 'PROFESSIONAL', professionalId: vivi.id },
+      { username: 'rosa', name: 'Rosa', role: 'PROFESSIONAL', professionalId: rosa.id },
+      { username: 'cliente', name: 'Visitante', role: 'CUSTOMER' },
+    ],
   });
 
-  await prisma.user.create({
-    data: {
-      username: 'neia',
-      name: 'Néia (Administradora)',
-      role: 'ADMIN',
-      professionalId: neia.id,
-    },
-  });
-
-  // Mantém alias admin para compatibilidade
-  await prisma.user.create({
-    data: {
-      username: 'admin',
-      name: 'Rô (Administradora)',
-      role: 'ADMIN',
-    },
-  });
-
-  await prisma.user.create({
-    data: {
-      username: 'thais',
-      name: 'Thais Almeida',
-      role: 'PROFESSIONAL',
-      professionalId: thais.id,
-    },
-  });
-
-  await prisma.user.create({
-    data: {
-      username: 'vivi',
-      name: 'Vivi Souza',
-      role: 'PROFESSIONAL',
-      professionalId: vivi.id,
-    },
-  });
-
-  await prisma.user.create({
-    data: {
-      username: 'dora',
-      name: 'Dora Lima',
-      role: 'PROFESSIONAL',
-      professionalId: dora.id,
-    },
-  });
-
-  await prisma.user.create({
-    data: {
-      username: 'camila',
-      name: 'Camila Rocha',
-      role: 'PROFESSIONAL',
-      professionalId: camila.id,
-    },
-  });
-
-  await prisma.user.create({
-    data: {
-      username: 'cliente',
-      name: 'Visitante',
-      role: 'CUSTOMER',
-    },
-  });
-
-  console.log('Criando agendamentos de hoje, semana, mês, trimestre e histórico anual para IR...');
+  console.log('Criando agendamentos de demonstração com preços reais...');
   const appointmentsData = [
     // HOJE
     {
@@ -320,12 +456,23 @@ async function main() {
       paymentMethod: null,
     },
     {
+      date: saoPauloDate(0, 9, 30),
+      clientName: 'Camila Freitas',
+      clientPhone: '(11) 98888-1515',
+      professionalId: iram.id,
+      serviceId: mao.id,
+      pricePaid: mao.price,
+      status: 'CONFIRMED' as const,
+      payoutStatus: 'UNSETTLED' as const,
+      paymentMethod: null,
+    },
+    {
       date: saoPauloDate(0, 10, 0),
       clientName: 'Juliana Paes',
       clientPhone: '(11) 98888-1212',
-      professionalId: camila.id,
-      serviceId: depilVirilha.id,
-      pricePaid: depilVirilha.price,
+      professionalId: rosa.id,
+      serviceId: designSobrancelhas.id,
+      pricePaid: designSobrancelhas.price,
       status: 'CONFIRMED' as const,
       payoutStatus: 'UNSETTLED' as const,
       paymentMethod: null,
@@ -335,8 +482,8 @@ async function main() {
       clientName: 'Beatriz Costa',
       clientPhone: '(11) 98888-2222',
       professionalId: vivi.id,
-      serviceId: corte.id,
-      pricePaid: corte.price,
+      serviceId: corteFeminino.id,
+      pricePaid: corteFeminino.price,
       status: 'PENDING' as const,
       payoutStatus: 'UNSETTLED' as const,
       paymentMethod: null,
@@ -353,24 +500,24 @@ async function main() {
       paymentMethod: null,
     },
     {
-      date: saoPauloDate(0, 14, 0),
-      clientName: 'Carolina Melo',
-      clientPhone: '(11) 98888-3333',
-      professionalId: thais.id,
-      serviceId: fibra.id,
-      pricePaid: fibra.price,
-      status: 'CONFIRMED' as const,
+      date: saoPauloDate(0, 13, 30),
+      clientName: 'Lívia Barros',
+      clientPhone: '(11) 98888-7171',
+      professionalId: rute.id,
+      serviceId: pe.id,
+      pricePaid: pe.price,
+      status: 'PENDING' as const,
       payoutStatus: 'UNSETTLED' as const,
       paymentMethod: null,
     },
     {
-      date: saoPauloDate(0, 15, 0),
-      clientName: 'Fernanda Torres',
-      clientPhone: '(11) 98888-5151',
-      professionalId: camila.id,
-      serviceId: depilPernaInteira.id,
-      pricePaid: depilPernaInteira.price,
-      status: 'PENDING' as const,
+      date: saoPauloDate(0, 14, 0),
+      clientName: 'Carolina Melo',
+      clientPhone: '(11) 98888-3333',
+      professionalId: thais.id,
+      serviceId: aplicacaoFibra.id,
+      pricePaid: aplicacaoFibra.price,
+      status: 'CONFIRMED' as const,
       payoutStatus: 'UNSETTLED' as const,
       paymentMethod: null,
     },
@@ -379,8 +526,8 @@ async function main() {
       clientName: 'Sofia Alencar',
       clientPhone: '(11) 98888-4040',
       professionalId: dora.id,
-      serviceId: escovaHidratacao.id,
-      pricePaid: escovaHidratacao.price,
+      serviceId: hidratacao.id,
+      pricePaid: hidratacao.price,
       status: 'PENDING' as const,
       payoutStatus: 'UNSETTLED' as const,
       paymentMethod: null,
@@ -403,8 +550,8 @@ async function main() {
       clientName: 'Eliana Martins',
       clientPhone: '(11) 98888-5555',
       professionalId: dora.id,
-      serviceId: escovaHidratacao.id,
-      pricePaid: escovaHidratacao.price,
+      serviceId: escova.id,
+      pricePaid: escova.price,
       status: 'CONFIRMED' as const,
       payoutStatus: 'SETTLED' as const,
       paymentMethod: 'PIX',
@@ -414,8 +561,8 @@ async function main() {
       clientName: 'Flávia Guedes',
       clientPhone: '(11) 98888-6666',
       professionalId: thais.id,
-      serviceId: fibra.id,
-      pricePaid: fibra.price,
+      serviceId: aplicacaoFibra.id,
+      pricePaid: aplicacaoFibra.price,
       status: 'CONFIRMED' as const,
       payoutStatus: 'SETTLED' as const,
       paymentMethod: 'PIX',
@@ -425,8 +572,8 @@ async function main() {
       clientName: 'Gisele Mendes',
       clientPhone: '(11) 98888-7777',
       professionalId: vivi.id,
-      serviceId: coloracao.id,
-      pricePaid: coloracao.price,
+      serviceId: tintura.id,
+      pricePaid: tintura.price,
       status: 'CONFIRMED' as const,
       payoutStatus: 'SETTLED' as const,
       paymentMethod: 'CREDIT_CARD',
@@ -435,93 +582,32 @@ async function main() {
       date: saoPauloDate(-5, 13, 30),
       clientName: 'Patrícia Lemos',
       clientPhone: '(11) 98888-2323',
-      professionalId: camila.id,
-      serviceId: depilMeiaPerna.id,
-      pricePaid: depilMeiaPerna.price,
+      professionalId: rosa.id,
+      serviceId: designSobrancelhas.id,
+      pricePaid: designSobrancelhas.price,
       status: 'CONFIRMED' as const,
       payoutStatus: 'SETTLED' as const,
       paymentMethod: 'PIX',
-    },
-
-    // ÚLTIMOS 30 DIAS
-    {
-      date: saoPauloDate(-12, 14, 0),
-      clientName: 'Helena Souza',
-      clientPhone: '(11) 98888-8888',
-      professionalId: thais.id,
-      serviceId: fibra.id,
-      pricePaid: fibra.price,
-      status: 'CONFIRMED' as const,
-      payoutStatus: 'SETTLED' as const,
-      paymentMethod: 'PIX',
-    },
-    {
-      date: saoPauloDate(-18, 10, 30),
-      clientName: 'Renata Vasconcelos',
-      clientPhone: '(11) 97777-1122',
-      professionalId: thais.id,
-      serviceId: peEMao.id,
-      pricePaid: peEMao.price,
-      status: 'CONFIRMED' as const,
-      payoutStatus: 'SETTLED' as const,
-      paymentMethod: 'PIX',
-    },
-    {
-      date: saoPauloDate(-20, 15, 0),
-      clientName: 'Larissa Manoela',
-      clientPhone: '(11) 97777-3344',
-      professionalId: vivi.id,
-      serviceId: coloracao.id,
-      pricePaid: coloracao.price,
-      status: 'CONFIRMED' as const,
-      payoutStatus: 'SETTLED' as const,
-      paymentMethod: 'PIX',
-    },
-    {
-      date: saoPauloDate(-22, 11, 0),
-      clientName: 'Amanda Nunes',
-      clientPhone: '(11) 97777-5566',
-      professionalId: camila.id,
-      serviceId: depilSobrancelha.id,
-      pricePaid: depilSobrancelha.price,
-      status: 'CONFIRMED' as const,
-      payoutStatus: 'SETTLED' as const,
-      paymentMethod: 'CASH',
     },
   ];
 
-  // Histórico mensal ao longo dos últimos 10 meses para demonstrar Trimestre e Anual (Imposto de Renda)
-  const monthlyClients = [
-    'Cláudia Raia',
-    'Taís Araújo',
-    'Paolla Oliveira',
-    'Débora Falabella',
-    'isis Valverde',
-    'Bruna Marquezine',
-    'Marina Ruy Barbosa',
-    'Camila Pitanga',
-    'Giovanna Antonelli',
-    'Letícia Sabatella',
-  ];
-
+  // Histórico mensal para demonstrar Trimestre e Anual (IR / MEI)
   for (let mAgo = 1; mAgo <= 10; mAgo++) {
-    const client = monthlyClients[(mAgo - 1) % monthlyClients.length];
-    // Thais
     appointmentsData.push(
       {
         date: saoPauloMonthDate(mAgo, 8, 10),
-        clientName: client,
+        clientName: 'Cliente Recorrente',
         clientPhone: '(11) 96666-1000',
         professionalId: thais.id,
-        serviceId: fibra.id,
-        pricePaid: fibra.price,
+        serviceId: aplicacaoFibra.id,
+        pricePaid: aplicacaoFibra.price,
         status: 'CONFIRMED',
         payoutStatus: 'SETTLED',
         paymentMethod: 'PIX',
       },
       {
         date: saoPauloMonthDate(mAgo, 16, 14),
-        clientName: 'Luciana Gimenez',
+        clientName: 'Cliente Recorrente',
         clientPhone: '(11) 96666-2000',
         professionalId: thais.id,
         serviceId: peEMao.id,
@@ -531,60 +617,67 @@ async function main() {
         paymentMethod: 'PIX',
       },
       {
-        date: saoPauloMonthDate(mAgo, 23, 11),
-        clientName: 'Sabrina Sato',
-        clientPhone: '(11) 96666-3000',
-        professionalId: thais.id,
-        serviceId: esmaltacaoGel.id,
-        pricePaid: esmaltacaoGel.price,
+        date: saoPauloMonthDate(mAgo, 10, 15),
+        clientName: 'Cliente Recorrente',
+        clientPhone: '(11) 96666-1000',
+        professionalId: neia.id,
+        serviceId: pe.id,
+        pricePaid: pe.price,
         status: 'CONFIRMED',
         payoutStatus: 'SETTLED',
         paymentMethod: 'PIX',
-      }
-    );
-
-    // Néia, Vivi, Dora, Camila
-    appointmentsData.push(
+      },
       {
-        date: saoPauloMonthDate(mAgo, 10, 15),
-        clientName: client,
-        clientPhone: '(11) 96666-1000',
-        professionalId: neia.id,
-        serviceId: pedicure.id,
-        pricePaid: pedicure.price,
+        date: saoPauloMonthDate(mAgo, 11, 10),
+        clientName: 'Cliente Recorrente',
+        clientPhone: '(11) 96666-1100',
+        professionalId: iram.id,
+        serviceId: mao.id,
+        pricePaid: mao.price,
+        status: 'CONFIRMED',
+        payoutStatus: 'SETTLED',
+        paymentMethod: 'PIX',
+      },
+      {
+        date: saoPauloMonthDate(mAgo, 14, 15),
+        clientName: 'Cliente Recorrente',
+        clientPhone: '(11) 96666-1200',
+        professionalId: rute.id,
+        serviceId: peEMao.id,
+        pricePaid: peEMao.price,
         status: 'CONFIRMED',
         payoutStatus: 'SETTLED',
         paymentMethod: 'PIX',
       },
       {
         date: saoPauloMonthDate(mAgo, 12, 13),
-        clientName: 'Sabrina Sato',
+        clientName: 'Cliente Recorrente',
         clientPhone: '(11) 96666-3000',
         professionalId: vivi.id,
-        serviceId: coloracao.id,
-        pricePaid: coloracao.price,
+        serviceId: tintura.id,
+        pricePaid: tintura.price,
         status: 'CONFIRMED',
         payoutStatus: 'SETTLED',
         paymentMethod: 'CREDIT_CARD',
       },
       {
         date: saoPauloMonthDate(mAgo, 15, 16),
-        clientName: 'Luciana Gimenez',
+        clientName: 'Cliente Recorrente',
         clientPhone: '(11) 96666-2000',
         professionalId: dora.id,
-        serviceId: escovaModelada.id,
-        pricePaid: escovaModelada.price,
+        serviceId: escova.id,
+        pricePaid: escova.price,
         status: 'CONFIRMED',
         payoutStatus: 'SETTLED',
         paymentMethod: 'PIX',
       },
       {
         date: saoPauloMonthDate(mAgo, 19, 10),
-        clientName: client,
+        clientName: 'Cliente Recorrente',
         clientPhone: '(11) 96666-1000',
-        professionalId: camila.id,
-        serviceId: depilPernaInteira.id,
-        pricePaid: depilPernaInteira.price,
+        professionalId: rosa.id,
+        serviceId: designSobrancelhas.id,
+        pricePaid: designSobrancelhas.price,
         status: 'CONFIRMED',
         payoutStatus: 'SETTLED',
         paymentMethod: 'PIX',
@@ -594,7 +687,7 @@ async function main() {
 
   await prisma.appointment.createMany({ data: appointmentsData });
 
-  console.log('Seed concluído com sucesso!');
+  console.log('Seed concluído com sucesso! (31 serviços reais e 7 profissionais)');
 }
 
 main()

@@ -355,6 +355,13 @@ export default function ServicesCatalog({
         </div>
       </div>
 
+      {/* Hair pricing observation from official studio price sheet */}
+      {(categoryFilter === 'ALL' || categoryFilter === 'HAIRDRESSER') && (
+        <div className="px-4 py-2.5 rounded-xl bg-hair-bg/80 border border-hair-border text-hair-fg text-xs font-medium">
+          Observação: os serviços de cabelo possuem valores <strong>a partir</strong> dos preços indicados.
+        </div>
+      )}
+
       {/* Services List / Grid */}
       {visibleServices.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card py-16 px-6 text-center space-y-3">
