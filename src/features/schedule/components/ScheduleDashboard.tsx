@@ -813,6 +813,27 @@ export default function ScheduleDashboard({
         </div>
       </div>
 
+      {/* Visitor public notice (WhatsApp / Instagram read-only mode) */}
+      {isReadOnly && (
+        <div className="rounded-2xl border border-primary/25 bg-accent/35 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-semibold text-foreground">
+              Consulta de horários disponíveis — somente visualização
+            </p>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Filtre por <strong>Manicure</strong>, <strong>Cabeleireira</strong> ou{' '}
+              <strong>Depilação</strong> para ver os horários livres. Visitantes não fazem
+              agendamentos pelo site — encontrou um horário livre? Chame o Trinitá Studio no
+              WhatsApp para reservar!
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-card border border-border text-[11px] font-semibold text-foreground shrink-0 self-start sm:self-center">
+            <Lock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            Reserva via WhatsApp do salão
+          </span>
+        </div>
+      )}
+
       {/* Status feedback banner */}
       {actionFeedback && (
         <div

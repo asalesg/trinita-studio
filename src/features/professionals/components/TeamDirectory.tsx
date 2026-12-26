@@ -33,6 +33,9 @@ import {
   Trash2,
   Pencil,
   Percent,
+  Mail,
+  Link2,
+  Check,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -77,12 +80,14 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   const [selectedSpecialties, setSelectedSpecialties] = useState<ProfessionalType[]>(['MANICURE']);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [accessPassword, setAccessPassword] = useState('');
   const [document, setDocument] = useState('');
   const [pixKey, setPixKey] = useState('');
   const [commissionPct, setCommissionPct] = useState('60');
   const [bio, setBio] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [copiedPublicLink, setCopiedPublicLink] = useState(false);
 
   const archivedCount = useMemo(() => team.filter((p) => !p.active).length, [team]);
 
@@ -157,12 +162,24 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
     setSelectedSpecialties([filter === 'ALL' ? 'MANICURE' : filter]);
     setPhone('');
     setEmail('');
+    setAccessPassword('');
     setDocument('');
     setPixKey('');
     setCommissionPct('60');
     setBio('');
     setFormError(null);
     setDialogOpen(true);
+  };
+
+  const handleCopyPublicLink = async () => {
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      await navigator.clipboard.writeText(`${origin}/horarios`);
+      setCopiedPublicLink(true);
+      setTimeout(() => setCopiedPublicLink(false), 2500);
+    } catch {
+      setFeedback('Link público para clientes: /horarios');
+    }
   };
 
   const toggleNewSpecialty = (spec: ProfessionalType) => {
@@ -197,6 +214,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
       specialties: selectedSpecialties,
       phone,
       email,
+      accessPassword,
       document,
       pixKey,
       bio,
@@ -257,6 +275,39 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
             Nova Profissional
           </Button>
         </div>
+      </div>
+
+      {/* Access rule & public WhatsApp/Instagram link info */}
+      <div className="rounded-2xl border border-border bg-secondary/45 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div className="space-y-0.5 text-muted-foreground leading-relaxed">
+          <p className="text-foreground font-semibold">
+            Como funciona o acesso da equipe e das visitantes
+          </p>
+          <p>
+            O <strong>e-mail cadastrado no perfil</strong> de cada funcionária libera automaticamente
+            o login dela (Google ou e-mail e senha). Somente <strong>Rô</strong> e{' '}
+            <strong>Néia</strong> são ADM. Visitantes entram apenas para ver horários livres.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={handleCopyPublicLink}
+          className="rounded-full text-xs shrink-0 self-start sm:self-center"
+        >
+          {copiedPublicLink ? (
+            <>
+              <Check className="h-3.5 w-3.5 mr-1.5 text-confirmed-fg" aria-hidden="true" />
+              Link /horarios copiado!
+            </>
+          ) : (
+            <>
+              <Link2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Copiar link p/ WhatsApp &amp; Insta
+            </>
+          )}
+        </Button>
       </div>
 
       {/* Feedback Banner */}
@@ -454,9 +505,15 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
                             </button>
                           )}
 
-                          {prof.username && (
-                            <span className="text-xs text-muted-foreground">
-                              acesso: @{prof.username}
+                          {prof.email ? (
+                            <span className="inline-flex items-center gap-1 text-xs text-confirmed-fg font-medium">
+                              <Mail className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              {prof.email}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <Mail className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
+                              Sem e-mail de login (adicione no perfil)
                             </span>
                           )}
                         </div>
@@ -694,18 +751,35 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="pEmail">E-mail</Label>
+                <Label htmlFor="pEmail">E-mail de acesso (Google ou site)</Label>
                 <Input
                   id="pEmail"
                   name="pEmail"
                   type="email"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="nome@trinitastudio.com.br…"
+                  placeholder="funcionaria@gmail.com…"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="pAccessPassword">Senha de acesso no site (opcional)</Label>
+              <Input
+                id="pAccessPassword"
+                name="pAccessPassword"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Deixe vazio se ela for entrar apenas pelo Google…"
+                value={accessPassword}
+                onChange={(e) => setAccessPassword(e.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Este e-mail é o que fica liberado para a funcionária entrar com Google ou com a
+                senha cadastrada aqui.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

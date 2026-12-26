@@ -45,6 +45,8 @@ enum PayoutStatus {
 model User {
   id             String        @id @default(uuid())
   username       String        @unique
+  email          String?       @unique
+  passwordHash   String?
   name           String
   role           Role
   professional   Professional? @relation(fields: [professionalId], references: [id], onDelete: Cascade)

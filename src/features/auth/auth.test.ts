@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { login, logout, getSession } from './actions';
+import { login, loginWithCredentials, logout, getSession } from './actions';
+import { hashPassword } from '@/lib/password';
 import { db } from '@/lib/db';
 
 // Mock cookies store
@@ -97,5 +98,82 @@ describe('Auth Slices Server Actions', () => {
     const res = await logout();
     expect(res.success).toBe(true);
     expect(cookieStore.has('session')).toBe(false);
+  });
+
+  describe('loginWithCredentials (e-mail & senha)', () => {
+    it('should authenticate employee by profile email and valid password', async () => {
+      const hash = hashPassword('trinita123');
+      vi.spyOn(db.user, 'findFirst').mockResolvedValue({
+        id: 'usr-iram',
+        username: 'iram',
+        email: 'iram@gmail.com',
+        passwordHash: hash,
+        name: 'Iram',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-iram',
+        professional: { id: 'prof-iram', active: true, email: 'iram@gmail.com' },
+      } as any);
+
+      const res = await loginWithCredentials({
+        email: 'Iram@Gmail.com',
+        password: 'trinita123',
+        portal: 'PROFESSIONAL',
+      });
+      expect(res.success).toBe(true);
+      expect(res.user?.username).toBe('iram');
+      expect(cookieStore.has('session')).toBe(true);
+    });
+
+    it('should block PROFESSIONAL email from logging in through ADM portal', async () => {
+      const hash = hashPassword('trinita123');
+      vi.spyOn(db.user, 'findFirst').mockResolvedValue({
+        id: 'usr-iram',
+        username: 'iram',
+        email: 'iram@gmail.com',
+        passwordHash: hash,
+        name: 'Iram',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-iram',
+        professional: { id: 'prof-iram', active: true },
+      } as any);
+
+      const res = await loginWithCredentials({
+        email: 'iram@gmail.com',
+        password: 'trinita123',
+        portal: 'ADMIN',
+      });
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('Funcionárias');
+    });
+
+    it('should reject wrong password and unauthorized email', async () => {
+      vi.spyOn(db.user, 'findFirst').mockResolvedValue(null);
+      const unknown = await loginWithCredentials({
+        email: 'estranho@gmail.com',
+        password: '1234',
+        portal: 'PROFESSIONAL',
+      });
+      expect(unknown.success).toBe(false);
+      expect(unknown.error).toContain('não autorizado');
+
+      const hash = hashPassword('correta123');
+      vi.spyOn(db.user, 'findFirst').mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        email: 'ro@gmail.com',
+        passwordHash: hash,
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+        professional: null,
+      } as any);
+      const wrong = await loginWithCredentials({
+        email: 'ro@gmail.com',
+        password: 'errada',
+        portal: 'ADMIN',
+      });
+      expect(wrong.success).toBe(false);
+      expect(wrong.error).toContain('incorretos');
+    });
   });
 });

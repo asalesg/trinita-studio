@@ -2,6 +2,7 @@
 
 import { db } from '@/lib/db';
 import { getSession } from '@/features/auth/actions';
+import { hashPassword } from '@/lib/password';
 import { ProfessionalType, ServiceCategory } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
@@ -74,6 +75,7 @@ export interface ProfessionalTeamSummary {
   active: boolean;
   joinedAt: string;
   username: string | null;
+  hasPassword?: boolean;
   totalAppointmentsCount: number;
   monthGross: number;
   monthCommission: number;
@@ -139,7 +141,7 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
         type: p.type,
         specialties: p.specialties && p.specialties.length > 0 ? p.specialties : [p.type],
         phone: p.phone,
-        email: p.email,
+        email: p.email || p.user?.email || null,
         document: p.document,
         pixKey: p.pixKey,
         bio: p.bio,
@@ -147,6 +149,7 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
         active: p.active,
         joinedAt: p.joinedAt.toISOString(),
         username: p.user?.username ?? null,
+        hasPassword: Boolean(p.user?.passwordHash),
         totalAppointmentsCount: p._count.appointments,
         monthGross,
         monthCommission: monthGross * rate,
@@ -164,6 +167,7 @@ export interface ProfessionalInputExtra {
   specialties?: ProfessionalType[];
   phone?: string;
   email?: string;
+  accessPassword?: string;
   document?: string;
   pixKey?: string;
   bio?: string;
@@ -205,6 +209,12 @@ export async function createProfessional(
         ? extra.commissionRate
         : 0.6;
     const normalizedSpecialties = normalizeSpecialties(type, extra?.specialties);
+    const normalizedEmail = extra?.email?.trim().toLowerCase() || null;
+    const rawPassword = extra?.accessPassword?.trim() || '';
+
+    if (rawPassword && rawPassword.length < 4) {
+      return { success: false, error: 'A senha de acesso deve ter pelo menos 4 caracteres.' };
+    }
 
     const newProfessional = await db.professional.create({
       data: {
@@ -212,7 +222,7 @@ export async function createProfessional(
         type: normalizedSpecialties[0],
         specialties: normalizedSpecialties,
         phone: extra?.phone?.trim() || null,
-        email: extra?.email?.trim() || null,
+        email: normalizedEmail,
         document: extra?.document?.trim() || null,
         pixKey: extra?.pixKey?.trim() || null,
         bio: extra?.bio?.trim() || null,
@@ -226,6 +236,8 @@ export async function createProfessional(
     await db.user.create({
       data: {
         username,
+        email: normalizedEmail,
+        passwordHash: rawPassword ? hashPassword(rawPassword) : null,
         name: `${name.trim()} (${SPECIALTY_LABEL[type]})`,
         role: 'PROFESSIONAL',
         professionalId: newProfessional.id,
@@ -234,6 +246,7 @@ export async function createProfessional(
 
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/team');
+    revalidatePath('/login');
     return { success: true, professional: newProfessional, username };
   } catch (error) {
     console.error('Error creating professional:', error);
@@ -249,6 +262,7 @@ export async function updateProfessional(
     specialties?: ProfessionalType[];
     phone?: string;
     email?: string;
+    accessPassword?: string;
     document?: string;
     pixKey?: string;
     bio?: string;
@@ -274,6 +288,12 @@ export async function updateProfessional(
         ? data.commissionRate
         : 0.6;
     const normalizedSpecialties = normalizeSpecialties(data.type, data.specialties);
+    const normalizedEmail = data.email?.trim().toLowerCase() || null;
+    const rawPassword = data.accessPassword?.trim() || '';
+
+    if (rawPassword && rawPassword.length < 4) {
+      return { success: false, error: 'A senha de acesso deve ter pelo menos 4 caracteres.' };
+    }
 
     const updated = await db.professional.update({
       where: { id },
@@ -282,7 +302,7 @@ export async function updateProfessional(
         type: normalizedSpecialties[0],
         specialties: normalizedSpecialties,
         phone: data.phone?.trim() || null,
-        email: data.email?.trim() || null,
+        email: normalizedEmail,
         document: data.document?.trim() || null,
         pixKey: data.pixKey?.trim() || null,
         bio: data.bio?.trim() || null,
@@ -291,9 +311,20 @@ export async function updateProfessional(
       },
     });
 
+    // Keep linked User login email & optional password in sync with profile
+    await db.user.updateMany({
+      where: { professionalId: id },
+      data: {
+        name: data.name.trim(),
+        email: normalizedEmail,
+        ...(rawPassword ? { passwordHash: hashPassword(rawPassword) } : {}),
+      },
+    });
+
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/team');
     revalidatePath(`/dashboard/team/${id}`);
+    revalidatePath('/login');
     return { success: true, professional: updated };
   } catch (error) {
     console.error('Error updating professional:', error);

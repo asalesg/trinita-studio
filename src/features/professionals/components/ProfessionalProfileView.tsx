@@ -104,6 +104,7 @@ export default function ProfessionalProfileView({
   );
   const [phone, setPhone] = useState(professional.phone || '');
   const [email, setEmail] = useState(professional.email || '');
+  const [accessPassword, setAccessPassword] = useState('');
   const [document, setDocument] = useState(professional.document || '');
   const [pixKey, setPixKey] = useState(professional.pixKey || '');
   const [commissionPct, setCommissionPct] = useState(
@@ -134,6 +135,7 @@ export default function ProfessionalProfileView({
     setSelectedSpecialties(getProfessionalSpecialties(professional));
     setPhone(professional.phone || '');
     setEmail(professional.email || '');
+    setAccessPassword('');
     setDocument(professional.document || '');
     setPixKey(professional.pixKey || '');
     setCommissionPct(
@@ -179,6 +181,7 @@ export default function ProfessionalProfileView({
       specialties: selectedSpecialties,
       phone,
       email,
+      accessPassword: accessPassword.trim() || undefined,
       document,
       pixKey,
       bio,
@@ -864,15 +867,34 @@ export default function ProfessionalProfileView({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="editEmail">E-mail</Label>
+                  <Label htmlFor="editEmail">E-mail de acesso (Google ou site)</Label>
                   <Input
                     id="editEmail"
                     type="email"
                     spellCheck={false}
+                    placeholder="funcionaria@gmail.com…"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editAccessPassword">
+                  Definir ou trocar senha de acesso (opcional)
+                </Label>
+                <Input
+                  id="editAccessPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Deixe vazio para manter a senha atual ou entrar pelo Google…"
+                  value={accessPassword}
+                  onChange={(e) => setAccessPassword(e.target.value)}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  O e-mail salvo acima é o que libera o acesso desta funcionária ao sistema (Google
+                  ou e-mail e senha).
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
