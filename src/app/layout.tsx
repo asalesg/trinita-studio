@@ -15,9 +15,9 @@ const cormorantGaramond = Cormorant_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: 'Trinitá Studio — Agenda & Comissões',
+  title: 'Trinitá Studio — Agenda & Gestão',
   description:
-    'Gestão de agenda, profissionais, serviços e fechamento de comissões 60/40 do Trinitá Studio.',
+    'Gestão de agenda, profissionais, serviços e fechamento de repasses do Trinitá Studio.',
 };
 
 export const viewport: Viewport = {

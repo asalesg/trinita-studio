@@ -1,10 +1,8 @@
-'use strict';
 'use server';
 
 import { db } from '@/lib/db';
 import { getSession } from '@/features/auth/actions';
 import { revalidatePath } from 'next/cache';
-import { PayoutStatus } from '@prisma/client';
 
 export interface BillingRecord {
   id: string;
@@ -14,8 +12,9 @@ export interface BillingRecord {
   serviceName: string;
   professionalName: string;
   professionalId: string;
-  grossPrice: number;
-  salonShare: number;
+  commissionRate: number | null; // null for non-ADMIN so % is never exposed
+  grossPrice: number | null; // null for PROFESSIONAL so % cannot be inferred
+  salonShare: number | null; // null for PROFESSIONAL
   professionalShare: number;
   status: string;
   payoutStatus: string;
@@ -44,6 +43,8 @@ export async function getBillingReport(
       throw new Error('Acesso negado. Clientes não possuem acesso ao faturamento.');
     }
 
+    const isAdmin = session.role === 'ADMIN';
+
     const now = new Date();
     const todayStr = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Sao_Paulo',
@@ -66,8 +67,7 @@ export async function getBillingReport(
       start = new Date(`${year}-${m}-01T00:00:00.000-03:00`);
     }
 
-    // Dynamic database filter
-    const whereClause: any = {
+    const whereClause: Record<string, unknown> = {
       date: {
         gte: start,
         lte: end,
@@ -80,7 +80,7 @@ export async function getBillingReport(
         throw new Error('Perfil de profissional não associado ao usuário.');
       }
       whereClause.professionalId = session.professionalId;
-    } else if (session.role === 'ADMIN' && professionalId && professionalId !== 'all') {
+    } else if (isAdmin && professionalId && professionalId !== 'all') {
       whereClause.professionalId = professionalId;
     }
 
@@ -95,8 +95,24 @@ export async function getBillingReport(
       },
     });
 
+    let grossTotal = 0;
+    let salonTotal = 0;
+    let professionalTotal = 0;
+    let payoutPendingTotal = 0;
+
     const records: BillingRecord[] = appointments.map((app) => {
       const gross = app.pricePaid;
+      const rate = app.professional?.commissionRate ?? 0.6;
+      const profShare = gross * rate;
+      const salShare = gross * (1 - rate);
+
+      grossTotal += gross;
+      salonTotal += salShare;
+      professionalTotal += profShare;
+      if (app.payoutStatus === 'UNSETTLED') {
+        payoutPendingTotal += profShare;
+      }
+
       return {
         id: app.id,
         date: app.date.toISOString(),
@@ -105,37 +121,31 @@ export async function getBillingReport(
         serviceName: app.service.name,
         professionalName: app.professional.name,
         professionalId: app.professionalId,
-        grossPrice: gross,
-        salonShare: gross * 0.4,
-        professionalShare: gross * 0.6,
+        commissionRate: isAdmin ? rate : null,
+        grossPrice: isAdmin ? gross : null,
+        salonShare: isAdmin ? salShare : null,
+        professionalShare: profShare,
         status: app.status,
         payoutStatus: app.payoutStatus,
         paymentMethod: app.paymentMethod,
       };
     });
 
-    const grossTotal = records.reduce((acc, curr) => acc + curr.grossPrice, 0);
-    const salonTotal = records.reduce((acc, curr) => acc + curr.salonShare, 0);
-    const professionalTotal = records.reduce((acc, curr) => acc + curr.professionalShare, 0);
-
-    // Sum of unsettled commissions (60%)
-    const payoutPendingTotal = appointments
-      .filter((app) => app.payoutStatus === 'UNSETTLED')
-      .reduce((acc, curr) => acc + curr.pricePaid * 0.6, 0);
-
     return {
       success: true,
       data: {
-        grossTotal,
-        salonTotal,
+        grossTotal: isAdmin ? grossTotal : 0,
+        salonTotal: isAdmin ? salonTotal : 0,
         professionalTotal,
         payoutPendingTotal,
         records,
       } as BillingSummary,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao gerar relatório de faturamento.';
     console.error('Error fetching billing report:', error);
-    return { success: false, error: error.message || 'Erro ao gerar relatório de faturamento.' };
+    return { success: false, error: message };
   }
 }
 
@@ -156,8 +166,8 @@ export async function getUnsettledAppointments(professionalId: string) {
         status: 'CONFIRMED',
         payoutStatus: 'UNSETTLED',
         date: {
-          gte: startOfWeek
-        }
+          gte: startOfWeek,
+        },
       },
       include: {
         service: true,
@@ -169,9 +179,11 @@ export async function getUnsettledAppointments(professionalId: string) {
     });
 
     return { success: true, appointments };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao buscar atendimentos pendentes.';
     console.error('Error fetching unsettled appointments:', error);
-    return { success: false, error: error.message || 'Erro ao buscar atendimentos pendentes.' };
+    return { success: false, error: message };
   }
 }
 
@@ -189,23 +201,24 @@ export async function settlePayout(
       return { success: false, error: 'Nenhum atendimento para liquidar.' };
     }
 
-    // Settle each appointment in a transaction
     await db.$transaction(
       settlements.map((item) =>
         db.appointment.update({
           where: { id: item.id },
           data: {
-            pricePaid: item.pricePaid, // apply any corrections made by admin
+            pricePaid: item.pricePaid,
             payoutStatus: 'SETTLED',
-            paymentMethod: paymentMethod,
+            paymentMethod,
           },
         })
       )
     );
 
+    revalidatePath('/dashboard');
     revalidatePath('/dashboard/billing');
+    revalidatePath('/dashboard/team');
     return { success: true };
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error settling payout:', error);
     return { success: false, error: 'Erro ao registrar pagamento de comissão.' };
   }

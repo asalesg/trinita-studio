@@ -70,6 +70,38 @@ describe('Schedule Slice Server Actions', () => {
       expect(res[0].clientPhone).toBe('(11) 98888-1111');
       expect(res[0].clientName).toBe('Alice Ribeiro');
     });
+
+    it('should isolate appointments to own professionalId and strip commissionRate for PROFESSIONAL', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-thais',
+      });
+
+      const findManySpy = vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-thais',
+          clientName: 'Alice Ribeiro',
+          clientPhone: '(11) 98888-1111',
+          professionalId: 'prof-thais',
+          pricePaid: 200.0,
+          professional: { id: 'prof-thais', name: 'Thais', commissionRate: 0.65 },
+          service: { id: 's1', name: 'Aplicação de F1' },
+        },
+      ] as any);
+
+      const res = await getAppointments('2026-12-25');
+      expect(findManySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ professionalId: 'prof-thais' }),
+        })
+      );
+      expect(res[0].professional.commissionRate).toBe(0);
+      expect(res[0].pricePaid).toBe(0);
+      expect((res[0] as any).settledCommissionAmount).toBe(130.0); // 200 * 0.65
+    });
   });
 
   describe('createAppointment', () => {

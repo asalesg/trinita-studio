@@ -11,17 +11,12 @@ export default async function BillingPage() {
     redirect('/login');
   }
 
-  // Customers are blocked from billing reports
   if (session.role === 'CUSTOMER') {
     redirect('/dashboard');
   }
 
-  const professionals = await getProfessionals(true);
+  // Only ADMIN receives the list of professionals (and their commission rates)
+  const professionals = session.role === 'ADMIN' ? await getProfessionals(true) : [];
 
-  return (
-    <BillingDashboard 
-      session={session} 
-      professionals={professionals} 
-    />
-  );
+  return <BillingDashboard session={session} professionals={professionals} />;
 }

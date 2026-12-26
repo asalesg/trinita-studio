@@ -371,10 +371,43 @@ export async function archiveOrDeleteProfessional(
   }
 }
 
+export async function updateProfessionalCommissionRate(id: string, commissionRate: number) {
+  const session = await getSession();
+  if (!session || session.role !== 'ADMIN') {
+    return {
+      success: false,
+      error: 'Não autorizado. Apenas administradoras podem alterar a porcentagem de repasse.',
+    };
+  }
+
+  if (isNaN(commissionRate) || commissionRate <= 0 || commissionRate > 1) {
+    return {
+      success: false,
+      error: 'Informe uma porcentagem válida entre 1% e 100%.',
+    };
+  }
+
+  try {
+    const updated = await db.professional.update({
+      where: { id },
+      data: { commissionRate },
+    });
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/team');
+    revalidatePath(`/dashboard/team/${id}`);
+    revalidatePath('/dashboard/billing');
+    return { success: true, professional: updated };
+  } catch (error) {
+    console.error('Error updating commission rate:', error);
+    return { success: false, error: 'Erro ao atualizar porcentagem de repasse.' };
+  }
+}
+
 export interface HorizonMetrics {
-  gross: number;
+  gross: number | null; // null for non-ADMIN so % cannot be inferred
   commission: number;
-  salon: number;
+  salon: number | null;
   count: number;
 }
 
@@ -382,7 +415,7 @@ export interface MonthlyIRRow {
   monthIndex: number;
   monthLabel: string;
   count: number;
-  gross: number;
+  gross: number | null;
   commission: number;
   settledCommission: number;
   pendingCommission: number;
@@ -398,7 +431,7 @@ export interface ProfessionalProfileReport {
     document: string | null;
     pixKey: string | null;
     bio: string | null;
-    commissionRate: number;
+    commissionRate: number | null; // ONLY populated for ADMIN
     active: boolean;
     joinedAt: string;
     username: string | null;
@@ -420,7 +453,7 @@ export interface ProfessionalProfileReport {
     date: string;
     clientName: string;
     serviceName: string;
-    grossPrice: number;
+    grossPrice: number | null;
     commission: number;
     payoutStatus: string;
     paymentMethod: string | null;
@@ -461,6 +494,7 @@ export async function getProfessionalProfileReport(
       return { success: false, error: 'Profissional não encontrada.' };
     }
 
+    const isAdmin = session.role === 'ADMIN';
     const rate = prof.commissionRate ?? 0.6;
     const now = new Date();
     const todayStr = new Intl.DateTimeFormat('en-CA', {
@@ -484,9 +518,9 @@ export async function getProfessionalProfileReport(
     const summarize = (items: typeof prof.appointments): HorizonMetrics => {
       const gross = items.reduce((acc, cur) => acc + cur.pricePaid, 0);
       return {
-        gross,
+        gross: isAdmin ? gross : null,
         commission: gross * rate,
-        salon: gross * (1 - rate),
+        salon: isAdmin ? gross * (1 - rate) : null,
         count: items.length,
       };
     };
@@ -549,7 +583,7 @@ export async function getProfessionalProfileReport(
         monthIndex: idx,
         monthLabel: label,
         count: mApps.length,
-        gross,
+        gross: isAdmin ? gross : null,
         commission: gross * rate,
         settledCommission,
         pendingCommission,
@@ -561,7 +595,7 @@ export async function getProfessionalProfileReport(
       date: a.date.toISOString(),
       clientName: a.clientName,
       serviceName: a.service.name,
-      grossPrice: a.pricePaid,
+      grossPrice: isAdmin ? a.pricePaid : null,
       commission: a.pricePaid * rate,
       payoutStatus: a.payoutStatus,
       paymentMethod: a.paymentMethod,
@@ -579,7 +613,7 @@ export async function getProfessionalProfileReport(
           document: prof.document,
           pixKey: prof.pixKey,
           bio: prof.bio,
-          commissionRate: rate,
+          commissionRate: isAdmin ? rate : null,
           active: prof.active,
           joinedAt: prof.joinedAt.toISOString(),
           username: prof.user?.username ?? null,

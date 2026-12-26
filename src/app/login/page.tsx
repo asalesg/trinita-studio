@@ -54,8 +54,8 @@ export default function LoginPage() {
 
         <dl className="grid grid-cols-2 gap-6 pt-6 border-t border-primary-foreground/15 text-sm">
           <div>
-            <dt className="text-primary-foreground/65 text-xs">Comissões &amp; IR</dt>
-            <dd className="font-semibold mt-1 tabular-nums">60/40 + Balanço Anual</dd>
+            <dt className="text-primary-foreground/65 text-xs">Repasses &amp; IR</dt>
+            <dd className="font-semibold mt-1 tabular-nums">Fechamento + Balanço Anual</dd>
           </div>
           <div>
             <dt className="text-primary-foreground/65 text-xs">Especialidades</dt>
@@ -165,8 +165,8 @@ export default function LoginPage() {
                       Visão individual da profissional
                     </p>
                     <p className="text-sm text-muted-foreground leading-relaxed pt-0.5">
-                      Visualiza sua própria agenda, suas comissões (60%) e seu perfil com resumo
-                      semanal, mensal, trimestral e anual para Imposto de Renda.
+                      Visualiza sua própria agenda, seus repasses e seu perfil com resumo semanal,
+                      mensal, trimestral e anual para Imposto de Renda.
                     </p>
                   </div>
                 </div>

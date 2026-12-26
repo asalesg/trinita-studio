@@ -11,16 +11,25 @@ export default async function DashboardPage() {
     redirect('/login');
   }
 
-  // Load database entities
-  const [professionals, services] = await Promise.all([
+  const [allProfessionals, services] = await Promise.all([
     getProfessionals(),
     getServices(),
   ]);
 
+  // Strict server-side RBAC isolation & % hiding
+  const safeProfessionals =
+    session.role === 'ADMIN'
+      ? allProfessionals
+      : session.role === 'PROFESSIONAL'
+        ? allProfessionals
+            .filter((p) => p.id === session.professionalId)
+            .map((p) => ({ ...p, commissionRate: 0 }))
+        : allProfessionals.map((p) => ({ ...p, commissionRate: 0 }));
+
   return (
     <ScheduleDashboard
       session={session}
-      initialProfessionals={professionals}
+      initialProfessionals={safeProfessionals}
       initialServices={services}
     />
   );

@@ -8,6 +8,7 @@ import {
   createProfessional,
   getProfessionalsWithSummary,
   ProfessionalTeamSummary,
+  updateProfessionalCommissionRate,
 } from '@/features/professionals/actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,9 +38,12 @@ import {
   Archive,
   RotateCcw,
   Trash2,
+  Pencil,
+  Percent,
 } from 'lucide-react';
 import {
   formatCurrency,
+  formatPercent,
   getSpecialtyBadgeClass,
   SPECIALTY_LABELS,
 } from '@/lib/format';
@@ -63,6 +67,9 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [confirmProfId, setConfirmProfId] = useState<string | null>(null);
   const [busyProfId, setBusyProfId] = useState<string | null>(null);
+  const [editingRateProfId, setEditingRateProfId] = useState<string | null>(null);
+  const [editingRateValue, setEditingRateValue] = useState<string>('60');
+  const [savingRateId, setSavingRateId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [createdBanner, setCreatedBanner] = useState<{
     name: string;
@@ -96,6 +103,34 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   const refreshTeam = async () => {
     const refreshed = await getProfessionalsWithSummary();
     setTeam(refreshed);
+  };
+
+  const openInlineRateEdit = (prof: ProfessionalTeamSummary) => {
+    const pct = Math.round(prof.commissionRate * 1000) / 10;
+    setEditingRateProfId(prof.id);
+    setEditingRateValue(String(pct));
+  };
+
+  const handleSaveInlineRate = async (prof: ProfessionalTeamSummary) => {
+    const pct = parseFloat(editingRateValue.replace(',', '.'));
+    if (isNaN(pct) || pct <= 0 || pct > 100) {
+      setFeedback('Informe uma porcentagem válida entre 1% e 100%.');
+      return;
+    }
+
+    setSavingRateId(prof.id);
+    const res = await updateProfessionalCommissionRate(prof.id, pct / 100);
+    setSavingRateId(null);
+
+    if (res.success) {
+      setEditingRateProfId(null);
+      setFeedback(
+        `Repasse de ${prof.name} atualizado para ${formatPercent(pct / 100)} (visível somente para a administração).`
+      );
+      await refreshTeam();
+    } else {
+      setFeedback(res.error || 'Erro ao salvar porcentagem.');
+    }
   };
 
   const handleArchiveAction = async (
@@ -182,8 +217,8 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
             Equipe &amp; Perfis Fiscais
           </h1>
           <p className="text-sm text-muted-foreground">
-            Gerencie fichas cadastrais, chaves PIX, dados MEI/CPF ou arquive profissionais que
-            saíram do estúdio mantendo o histórico para auditoria e IR.
+            Defina a porcentagem individual de repasse de cada profissional (visível apenas para
+            administradoras), gerencie dados PIX/MEI e consulte o demonstrativo anual de IR.
           </p>
         </div>
 
@@ -356,10 +391,62 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Comissão {Math.round(prof.commissionRate * 100)}%
-                          {prof.username ? ` · acesso: @${prof.username}` : ''}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          {editingRateProfId === prof.id ? (
+                            <div className="inline-flex items-center gap-1.5 bg-secondary/80 border border-primary/40 rounded-full px-2.5 py-0.5">
+                              <Percent className="h-3 w-3 text-primary" aria-hidden="true" />
+                              <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                step="0.5"
+                                aria-label={`Porcentagem de repasse de ${prof.name}`}
+                                value={editingRateValue}
+                                onChange={(e) => setEditingRateValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleSaveInlineRate(prof);
+                                  } else if (e.key === 'Escape') {
+                                    setEditingRateProfId(null);
+                                  }
+                                }}
+                                className="w-14 bg-background border border-border rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingRateId === prof.id}
+                                onClick={() => handleSaveInlineRate(prof)}
+                                className="text-[11px] font-semibold text-primary hover:underline px-1"
+                              >
+                                {savingRateId === prof.id ? 'Salvando…' : 'Salvar'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRateProfId(null)}
+                                className="text-[11px] text-muted-foreground hover:text-foreground px-1"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openInlineRateEdit(prof)}
+                              title="Alterar porcentagem de repasse (visível apenas para ADM)"
+                              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-accent text-accent-foreground border border-primary/25 hover:border-primary transition-colors tabular-nums"
+                            >
+                              <span>Repasse {formatPercent(prof.commissionRate)}</span>
+                              <Pencil className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
+                            </button>
+                          )}
+
+                          {prof.username && (
+                            <span className="text-xs text-muted-foreground">
+                              acesso: @{prof.username}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -626,14 +713,14 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="pRate">Comissão (%)</Label>
+                <Label htmlFor="pRate">Repasse (% · só ADM vê)</Label>
                 <Input
                   id="pRate"
                   name="pRate"
                   type="number"
                   min="1"
                   max="100"
-                  step="1"
+                  step="0.5"
                   value={commissionPct}
                   onChange={(e) => setCommissionPct(e.target.value)}
                   className="tabular-nums"

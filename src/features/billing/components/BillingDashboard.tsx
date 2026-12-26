@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
   Table,
   TableBody,
@@ -36,11 +37,18 @@ import {
 } from '@/features/billing/actions';
 import { UserSession } from '@/features/auth/actions';
 import { Professional } from '@prisma/client';
-import Link from 'next/link';
-import { CreditCard, Clock, Scissors, Loader2, CheckCircle2, UserCircle2 } from 'lucide-react';
+import {
+  CreditCard,
+  Clock,
+  Scissors,
+  Loader2,
+  CheckCircle2,
+  UserCircle2,
+} from 'lucide-react';
 import {
   formatCurrency,
   formatDateTime,
+  formatPercent,
   formatShortDate,
   PAYMENT_METHOD_LABELS,
   SPECIALTY_LABELS,
@@ -60,6 +68,7 @@ interface UnsettledAppointmentItem {
   clientName: string;
   pricePaid: number;
   service: { name: string };
+  professional?: { commissionRate: number };
 }
 
 export default function BillingDashboard({ session, professionals }: BillingDashboardProps) {
@@ -70,13 +79,17 @@ export default function BillingDashboard({ session, professionals }: BillingDash
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Payout Modal States
+  // Payout Modal States (ADMIN only)
   const [isPayoutOpen, setIsPayoutOpen] = useState(false);
   const [payoutLoading, setPayoutLoading] = useState(false);
   const [unsettledApps, setUnsettledApps] = useState<UnsettledAppointmentItem[]>([]);
   const [editedPrices, setEditedPrices] = useState<Record<string, string>>({});
   const [paymentMethod, setPaymentMethod] = useState<string>('PIX');
   const [payoutError, setPayoutError] = useState<string | null>(null);
+
+  const isAdmin = session.role === 'ADMIN';
+  const selectedProf = isAdmin ? professionals.find((p) => p.id === selectedProfId) : undefined;
+  const selectedRate = selectedProf?.commissionRate ?? 0.6;
 
   const loadReport = useCallback(async (selectedPeriod: PeriodType, profId: string) => {
     setLoading(true);
@@ -95,7 +108,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
   }, [period, selectedProfId, loadReport]);
 
   const handleOpenPayout = async () => {
-    if (selectedProfId === 'all') return;
+    if (!isAdmin || selectedProfId === 'all') return;
     setPayoutLoading(true);
     setPayoutError(null);
     const result = await getUnsettledAppointments(selectedProfId);
@@ -123,11 +136,14 @@ export default function BillingDashboard({ session, professionals }: BillingDash
 
   const calculatePayoutTotals = () => {
     let grossTotal = 0;
+    let commissionTotal = 0;
     unsettledApps.forEach((app) => {
       const price = parseFloat(editedPrices[app.id] || '0') || 0;
+      const itemRate = app.professional?.commissionRate ?? selectedRate;
       grossTotal += price;
+      commissionTotal += price * itemRate;
     });
-    return { grossTotal, commissionTotal: grossTotal * 0.6 };
+    return { grossTotal, commissionTotal };
   };
 
   const handleConfirmPayout = async (e: React.FormEvent) => {
@@ -159,9 +175,6 @@ export default function BillingDashboard({ session, professionals }: BillingDash
     }
   };
 
-  const isAdmin = session.role === 'ADMIN';
-  const selectedProf = professionals.find((p) => p.id === selectedProfId);
-
   const professionalSettled =
     report?.records
       .filter((r) => r.payoutStatus === 'SETTLED')
@@ -178,12 +191,12 @@ export default function BillingDashboard({ session, professionals }: BillingDash
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-[-0.02em] text-foreground">
-            Financeiro &amp; Comissões
+            {isAdmin ? 'Financeiro & Repasses' : 'Meus Repasses'}
           </h1>
           <p className="text-sm text-muted-foreground">
             {isAdmin
-              ? 'Faturamento de atendimentos realizados e divisão 60/40 por profissional.'
-              : `Histórico individual de comissões (60%) de ${session.name}.`}
+              ? 'Faturamento de atendimentos realizados e cálculo automático conforme a % configurada por profissional.'
+              : `Extrato individual dos seus atendimentos realizados, ${session.name}.`}
           </p>
         </div>
 
@@ -193,12 +206,14 @@ export default function BillingDashboard({ session, professionals }: BillingDash
               value={selectedProfId}
               onValueChange={(val) => setSelectedProfId(val || 'all')}
             >
-              <SelectTrigger className="w-full sm:w-56 bg-card">
+              <SelectTrigger className="w-full sm:w-64 bg-card">
                 <SelectValue placeholder="Filtrar profissional">
                   {(value) => {
                     if (value === 'all') return 'Todas as Profissionais';
                     const p = professionals.find((item) => item.id === value);
-                    return p ? p.name : 'Filtrar profissional';
+                    return p
+                      ? `${p.name} · ${formatPercent(p.commissionRate)}`
+                      : 'Filtrar profissional';
                   }}
                 </SelectValue>
               </SelectTrigger>
@@ -206,7 +221,8 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                 <SelectItem value="all">Todas as Profissionais</SelectItem>
                 {professionals.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name} ({SPECIALTY_LABELS[p.type] || p.type}
+                    {p.name} ({SPECIALTY_LABELS[p.type] || p.type} ·{' '}
+                    {formatPercent(p.commissionRate)}
                     {!p.active ? ' · Arquivada' : ''})
                   </SelectItem>
                 ))}
@@ -230,7 +246,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                 className="inline-flex items-center justify-center h-9 px-3.5 rounded-full border border-border bg-card hover:bg-secondary text-xs font-medium text-foreground transition-colors"
               >
                 <UserCircle2 className="h-3.5 w-3.5 mr-1.5 text-primary" aria-hidden="true" />
-                Perfil &amp; IR
+                Perfil &amp; %
               </Link>
             </div>
           )}
@@ -297,7 +313,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
           <div className="grid grid-cols-1 md:grid-cols-3 rounded-2xl border border-border bg-card divide-y md:divide-y-0 md:divide-x divide-border">
             <div className="p-6 space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">
-                {isAdmin ? 'Faturamento Bruto Realizado' : 'Minha Comissão Total (60%)'}
+                {isAdmin ? 'Faturamento Bruto Realizado' : 'Total dos Meus Repasses'}
               </p>
               <p className="text-3xl font-bold tracking-tight tabular-nums text-foreground">
                 {formatCurrency(isAdmin ? report.grossTotal : report.professionalTotal)}
@@ -305,13 +321,17 @@ export default function BillingDashboard({ session, professionals }: BillingDash
               <p className="text-xs text-muted-foreground">
                 {isAdmin
                   ? 'Considera apenas atendimentos confirmados como realizados.'
-                  : 'Total bruto das suas comissões no período.'}
+                  : 'Soma dos seus atendimentos realizados no período.'}
               </p>
             </div>
 
             <div className="p-6 space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">
-                {isAdmin ? 'Parte do Salão (40%)' : 'A Receber (Pendente)'}
+                {isAdmin
+                  ? selectedProf
+                    ? `Parte do Salão (${formatPercent(1 - selectedProf.commissionRate)})`
+                    : 'Parte Líquida do Salão'
+                  : 'A Receber (Pendente)'}
               </p>
               <p
                 className={cn(
@@ -323,14 +343,18 @@ export default function BillingDashboard({ session, professionals }: BillingDash
               </p>
               <p className="text-xs text-muted-foreground">
                 {isAdmin
-                  ? 'Receita líquida operacional do estúdio.'
+                  ? 'Receita líquida do estúdio descontados os repasses.'
                   : 'Atendimentos realizados aguardando fechamento.'}
               </p>
             </div>
 
             <div className="p-6 space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">
-                {isAdmin ? 'Comissões a Pagar (60%)' : 'Já Recebido'}
+                {isAdmin
+                  ? selectedProf
+                    ? `Repasses a Pagar (${formatPercent(selectedProf.commissionRate)})`
+                    : 'Repasses Pendentes a Pagar'
+                  : 'Já Recebido'}
               </p>
               <p
                 className={cn(
@@ -345,7 +369,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                   ? selectedProfId === 'all'
                     ? 'Selecione uma profissional para realizar o fechamento.'
                     : `Saldo pendente de repasse para ${selectedProf?.name}.`
-                  : 'Comissões já liquidadas pelo estúdio.'}
+                  : 'Valores já liquidados pelo estúdio.'}
               </p>
             </div>
           </div>
@@ -402,17 +426,24 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                   </TableHead>
                   {isAdmin && (
                     <TableHead className="text-xs font-semibold text-muted-foreground">
-                      Profissional
+                      Profissional &amp; %
+                    </TableHead>
+                  )}
+                  {isAdmin && (
+                    <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                      Valor Bruto
                     </TableHead>
                   )}
                   <TableHead className="text-xs font-semibold text-muted-foreground text-right">
-                    Valor Bruto
+                    {isAdmin ? 'Repasse Profissional' : 'Meu Repasse'}
                   </TableHead>
-                  <TableHead className="text-xs font-semibold text-muted-foreground text-right">
-                    {isAdmin ? 'Comissão (60%)' : 'Sua Comissão (60%)'}
-                  </TableHead>
+                  {isAdmin && (
+                    <TableHead className="text-xs font-semibold text-muted-foreground text-right">
+                      Parte Salão
+                    </TableHead>
+                  )}
                   <TableHead className="text-xs font-semibold text-muted-foreground text-center">
-                    Repasse
+                    Status
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -438,15 +469,29 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                     </TableCell>
                     {isAdmin && (
                       <TableCell className="text-xs sm:text-sm font-medium text-foreground">
-                        {rec.professionalName}
+                        <div className="flex items-center gap-1.5">
+                          <span>{rec.professionalName}</span>
+                          {rec.commissionRate !== null && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground tabular-nums font-semibold">
+                              {formatPercent(rec.commissionRate)}
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
                     )}
-                    <TableCell className="text-right tabular-nums text-xs sm:text-sm text-foreground">
-                      {formatCurrency(rec.grossPrice)}
-                    </TableCell>
+                    {isAdmin && (
+                      <TableCell className="text-right tabular-nums text-xs sm:text-sm text-foreground">
+                        {formatCurrency(rec.grossPrice ?? 0)}
+                      </TableCell>
+                    )}
                     <TableCell className="text-right tabular-nums text-xs sm:text-sm font-semibold text-confirmed-fg">
                       {formatCurrency(rec.professionalShare)}
                     </TableCell>
+                    {isAdmin && (
+                      <TableCell className="text-right tabular-nums text-xs sm:text-sm text-muted-foreground">
+                        {formatCurrency(rec.salonShare ?? 0)}
+                      </TableCell>
+                    )}
                     <TableCell className="text-center">
                       {rec.payoutStatus === 'SETTLED' ? (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-confirmed-bg text-confirmed-fg border border-confirmed-border">
@@ -466,167 +511,177 @@ export default function BillingDashboard({ session, professionals }: BillingDash
         </div>
       </section>
 
-      {/* WEEKLY CLOSURE / PAYOUT MODAL */}
-      <Dialog open={isPayoutOpen} onOpenChange={setIsPayoutOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
-          <DialogHeader>
-            <DialogTitle className="font-display text-2xl font-semibold">
-              Fechamento Semanal de Comissão
-            </DialogTitle>
-            <DialogDescription>
-              Liquidando atendimentos pendentes de{' '}
-              <strong className="text-foreground">{selectedProf?.name}</strong> nos últimos 7 dias.
-              Você pode ajustar valores antes de confirmar.
-            </DialogDescription>
-          </DialogHeader>
+      {/* WEEKLY CLOSURE / PAYOUT MODAL (ADMIN ONLY) */}
+      {isAdmin && (
+        <Dialog open={isPayoutOpen} onOpenChange={setIsPayoutOpen}>
+          <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+            <DialogHeader>
+              <DialogTitle className="font-display text-2xl font-semibold">
+                Fechamento Semanal de Repasse
+              </DialogTitle>
+              <DialogDescription>
+                Liquidando atendimentos pendentes de{' '}
+                <strong className="text-foreground">{selectedProf?.name}</strong> (repasse configurado:{' '}
+                <strong className="text-foreground tabular-nums">
+                  {formatPercent(selectedRate)}
+                </strong>
+                ) nos últimos 7 dias.
+              </DialogDescription>
+            </DialogHeader>
 
-          {payoutLoading ? (
-            <div className="flex items-center justify-center h-40 text-sm text-muted-foreground gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
-              Processando…
-            </div>
-          ) : unsettledApps.length === 0 ? (
-            <div className="text-center py-8 space-y-3 text-muted-foreground">
-              <Clock className="h-8 w-8 mx-auto opacity-50" aria-hidden="true" />
-              <p className="text-sm">
-                Não há atendimentos pendentes de repasse para {selectedProf?.name} nos últimos 7
-                dias.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsPayoutOpen(false)}
-                className="rounded-full"
-              >
-                Fechar
-              </Button>
-            </div>
-          ) : (
-            <form onSubmit={handleConfirmPayout} className="space-y-5 pt-2">
-              {payoutError && (
-                <div
-                  role="alert"
-                  aria-live="polite"
-                  className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
-                >
-                  {payoutError}
-                </div>
-              )}
-
-              <div className="rounded-xl border border-border overflow-hidden max-h-64 overflow-y-auto">
-                <Table>
-                  <TableHeader className="bg-secondary/60 sticky top-0 z-10">
-                    <TableRow className="border-b border-border hover:bg-transparent">
-                      <TableHead className="text-xs py-2.5">Cliente &amp; Serviço</TableHead>
-                      <TableHead className="text-xs">Data</TableHead>
-                      <TableHead className="text-right text-xs w-36">Valor Bruto</TableHead>
-                      <TableHead className="text-right text-xs w-32">Comissão (60%)</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {unsettledApps.map((app) => {
-                      const currentPrice = editedPrices[app.id] || '0';
-                      const currentPriceVal = parseFloat(currentPrice) || 0;
-                      const commission = currentPriceVal * 0.6;
-
-                      return (
-                        <TableRow key={app.id} className="border-b border-border/70">
-                          <TableCell className="py-2.5">
-                            <div className="text-xs font-semibold text-foreground">
-                              {app.clientName}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {app.service.name}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground tabular-nums">
-                            {formatShortDate(app.date)}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex items-center gap-1.5 justify-end">
-                              <span className="text-xs text-muted-foreground">R$</span>
-                              <Input
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                aria-label={`Valor bruto de ${app.clientName}`}
-                                value={currentPrice}
-                                onChange={(e) => handlePriceChange(app.id, e.target.value)}
-                                className="text-right w-24 h-8 text-xs tabular-nums"
-                              />
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums text-xs font-semibold text-confirmed-fg">
-                            {formatCurrency(commission)}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
+            {payoutLoading ? (
+              <div className="flex items-center justify-center h-40 text-sm text-muted-foreground gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+                Processando…
               </div>
-
-              {(() => {
-                const { grossTotal, commissionTotal } = calculatePayoutTotals();
-                return (
-                  <div className="p-4 rounded-xl bg-secondary/60 border border-border flex items-center justify-between gap-4">
-                    <div>
-                      <div className="text-xs text-muted-foreground">Valor Bruto Revisado</div>
-                      <div className="text-base font-semibold tabular-nums text-foreground mt-0.5">
-                        {formatCurrency(grossTotal)}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs text-muted-foreground">Total a Pagar (60%)</div>
-                      <div className="text-xl font-bold tabular-nums text-primary mt-0.5">
-                        {formatCurrency(commissionTotal)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="paymentMethod">Forma de Pagamento</Label>
-                <Select
-                  value={paymentMethod}
-                  onValueChange={(val) => setPaymentMethod(val || 'PIX')}
-                >
-                  <SelectTrigger id="paymentMethod" className="w-full">
-                    <SelectValue placeholder="Selecione a forma de pagamento">
-                      {(value) => PAYMENT_METHOD_LABELS[value || 'PIX'] || 'PIX'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="PIX">PIX</SelectItem>
-                    <SelectItem value="CREDIT_CARD">Cartão de Crédito</SelectItem>
-                    <SelectItem value="DEBIT_CARD">Cartão de Débito</SelectItem>
-                    <SelectItem value="CASH">Dinheiro</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <DialogFooter className="pt-2 gap-2">
+            ) : unsettledApps.length === 0 ? (
+              <div className="text-center py-8 space-y-3 text-muted-foreground">
+                <Clock className="h-8 w-8 mx-auto opacity-50" aria-hidden="true" />
+                <p className="text-sm">
+                  Não há atendimentos pendentes de repasse para {selectedProf?.name} nos últimos 7
+                  dias.
+                </p>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => setIsPayoutOpen(false)}
                   className="rounded-full"
                 >
-                  Cancelar
+                  Fechar
                 </Button>
-                <Button
-                  type="submit"
-                  disabled={payoutLoading}
-                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-                >
-                  {payoutLoading ? 'Registrando…' : 'Confirmar Repasse Pago'}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmPayout} className="space-y-5 pt-2">
+                {payoutError && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+                  >
+                    {payoutError}
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-border overflow-hidden max-h-64 overflow-y-auto">
+                  <Table>
+                    <TableHeader className="bg-secondary/60 sticky top-0 z-10">
+                      <TableRow className="border-b border-border hover:bg-transparent">
+                        <TableHead className="text-xs py-2.5">Cliente &amp; Serviço</TableHead>
+                        <TableHead className="text-xs">Data</TableHead>
+                        <TableHead className="text-right text-xs w-36">Valor Bruto</TableHead>
+                        <TableHead className="text-right text-xs w-32">
+                          Repasse ({formatPercent(selectedRate)})
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {unsettledApps.map((app) => {
+                        const currentPrice = editedPrices[app.id] || '0';
+                        const currentPriceVal = parseFloat(currentPrice) || 0;
+                        const itemRate = app.professional?.commissionRate ?? selectedRate;
+                        const commission = currentPriceVal * itemRate;
+
+                        return (
+                          <TableRow key={app.id} className="border-b border-border/70">
+                            <TableCell className="py-2.5">
+                              <div className="text-xs font-semibold text-foreground">
+                                {app.clientName}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {app.service.name}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground tabular-nums">
+                              {formatShortDate(app.date)}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center gap-1.5 justify-end">
+                                <span className="text-xs text-muted-foreground">R$</span>
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min="0.01"
+                                  aria-label={`Valor bruto de ${app.clientName}`}
+                                  value={currentPrice}
+                                  onChange={(e) => handlePriceChange(app.id, e.target.value)}
+                                  className="text-right w-24 h-8 text-xs tabular-nums"
+                                />
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums text-xs font-semibold text-confirmed-fg">
+                              {formatCurrency(commission)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {(() => {
+                  const { grossTotal, commissionTotal } = calculatePayoutTotals();
+                  return (
+                    <div className="p-4 rounded-xl bg-secondary/60 border border-border flex items-center justify-between gap-4">
+                      <div>
+                        <div className="text-xs text-muted-foreground">Valor Bruto Revisado</div>
+                        <div className="text-base font-semibold tabular-nums text-foreground mt-0.5">
+                          {formatCurrency(grossTotal)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-xs text-muted-foreground">
+                          Total a Pagar ({formatPercent(selectedRate)})
+                        </div>
+                        <div className="text-xl font-bold tabular-nums text-primary mt-0.5">
+                          {formatCurrency(commissionTotal)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="paymentMethod">Forma de Pagamento</Label>
+                  <Select
+                    value={paymentMethod}
+                    onValueChange={(val) => setPaymentMethod(val || 'PIX')}
+                  >
+                    <SelectTrigger id="paymentMethod" className="w-full">
+                      <SelectValue placeholder="Selecione a forma de pagamento">
+                        {(value) => PAYMENT_METHOD_LABELS[value || 'PIX'] || 'PIX'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PIX">PIX</SelectItem>
+                      <SelectItem value="CREDIT_CARD">Cartão de Crédito</SelectItem>
+                      <SelectItem value="DEBIT_CARD">Cartão de Débito</SelectItem>
+                      <SelectItem value="CASH">Dinheiro</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <DialogFooter className="pt-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setIsPayoutOpen(false)}
+                    className="rounded-full"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={payoutLoading}
+                    className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+                  >
+                    {payoutLoading ? 'Registrando…' : 'Confirmar Repasse Pago'}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

@@ -85,6 +85,89 @@ describe('Billing & Commissions Server Actions', () => {
       expect(res.data?.professionalTotal).toBe(90.0); // 150 * 0.6
       expect(res.data?.payoutPendingTotal).toBe(60.0); // only app-1 is unsettled (100 * 0.6)
     });
+
+    it('should use each professional custom commissionRate and hide % from PROFESSIONAL role', async () => {
+      // 1. Test ADMIN with mixed custom rates (50% and 70%)
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-50',
+          date: new Date(),
+          clientName: 'Alice',
+          clientPhone: '123',
+          professionalId: 'p-50',
+          pricePaid: 100.0,
+          status: 'CONFIRMED',
+          payoutStatus: 'UNSETTLED',
+          paymentMethod: null,
+          professional: { name: 'Iram', commissionRate: 0.5 },
+          service: { name: 'Pé e Mão' },
+        },
+        {
+          id: 'app-70',
+          date: new Date(),
+          clientName: 'Beatriz',
+          clientPhone: '456',
+          professionalId: 'p-70',
+          pricePaid: 200.0,
+          status: 'CONFIRMED',
+          payoutStatus: 'SETTLED',
+          paymentMethod: 'PIX',
+          professional: { name: 'Thais', commissionRate: 0.7 },
+          service: { name: 'Aplicação de F1' },
+        },
+      ] as any);
+
+      const adminRes = await getBillingReport('daily', 'all');
+      expect(adminRes.success).toBe(true);
+      expect(adminRes.data?.grossTotal).toBe(300.0);
+      expect(adminRes.data?.professionalTotal).toBe(190.0); // 50 + 140
+      expect(adminRes.data?.salonTotal).toBe(110.0); // 50 + 60
+      expect(adminRes.data?.payoutPendingTotal).toBe(50.0); // only app-50 unsettled
+      expect(adminRes.data?.records[0].commissionRate).toBe(0.5);
+      expect(adminRes.data?.records[1].commissionRate).toBe(0.7);
+
+      // 2. Test PROFESSIONAL: only sees her own repasse in R$, with commissionRate & gross hidden
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'p-70',
+      });
+
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-70',
+          date: new Date(),
+          clientName: 'Beatriz',
+          clientPhone: '456',
+          professionalId: 'p-70',
+          pricePaid: 200.0,
+          status: 'CONFIRMED',
+          payoutStatus: 'SETTLED',
+          paymentMethod: 'PIX',
+          professional: { name: 'Thais', commissionRate: 0.7 },
+          service: { name: 'Aplicação de F1' },
+        },
+      ] as any);
+
+      const profRes = await getBillingReport('daily', 'p-50'); // tries to request p-50, server overrides to p-70
+      expect(profRes.success).toBe(true);
+      expect(profRes.data?.professionalTotal).toBe(140.0);
+      expect(profRes.data?.grossTotal).toBe(0);
+      expect(profRes.data?.salonTotal).toBe(0);
+      expect(profRes.data?.records[0].commissionRate).toBeNull();
+      expect(profRes.data?.records[0].grossPrice).toBeNull();
+      expect(profRes.data?.records[0].salonShare).toBeNull();
+    });
   });
 
   describe('getUnsettledAppointments', () => {

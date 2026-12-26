@@ -58,6 +58,7 @@ import {
   formatCurrency,
   formatDateTime,
   formatLongDate,
+  formatPercent,
   formatShortDate,
   formatTimeSlot,
   getSpecialtyBadgeClass,
@@ -76,6 +77,7 @@ interface ScheduleDashboardProps {
 interface AppointmentWithRelations extends Appointment {
   professional: Professional;
   service: Service;
+  settledCommissionAmount?: number;
 }
 
 const TIME_SLOTS = [
@@ -1371,23 +1373,35 @@ export default function ScheduleDashboard({
                   </dd>
                 </div>
                 <div className="p-3.5 rounded-xl bg-secondary/50 border border-border">
-                  <dt className="text-[11px] text-muted-foreground">Serviço &amp; Valor</dt>
+                  <dt className="text-[11px] text-muted-foreground">
+                    {session.role === 'ADMIN' ? 'Serviço & Valor Bruto' : 'Serviço & Meu Repasse'}
+                  </dt>
                   <dd className="font-semibold text-foreground mt-0.5">
                     {selectedApp.service.name}
                   </dd>
                   <dd className="text-xs font-semibold text-primary tabular-nums mt-0.5">
-                    {formatCurrency(selectedApp.pricePaid)}
+                    {session.role === 'ADMIN'
+                      ? formatCurrency(selectedApp.pricePaid)
+                      : formatCurrency(
+                          selectedApp.settledCommissionAmount ?? selectedApp.pricePaid * 0.6
+                        )}
                   </dd>
                 </div>
               </dl>
 
               {selectedApp.payoutStatus === 'SETTLED' && (
                 <div className="p-3.5 rounded-xl bg-accent/60 border border-border text-accent-foreground text-xs">
-                  Comissão de{' '}
+                  Repasse de{' '}
                   <strong className="tabular-nums">
-                    {formatCurrency(selectedApp.pricePaid * 0.6)}
-                  </strong>{' '}
-                  já repassada via{' '}
+                    {formatCurrency(
+                      selectedApp.settledCommissionAmount ??
+                        selectedApp.pricePaid * (selectedApp.professional.commissionRate || 0.6)
+                    )}
+                  </strong>
+                  {session.role === 'ADMIN' && selectedApp.professional.commissionRate > 0
+                    ? ` (${formatPercent(selectedApp.professional.commissionRate)})`
+                    : ''}{' '}
+                  já liquidado via{' '}
                   {PAYMENT_METHOD_LABELS[selectedApp.paymentMethod || ''] ||
                     selectedApp.paymentMethod ||
                     'pagamento registrado'}

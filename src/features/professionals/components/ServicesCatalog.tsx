@@ -83,7 +83,6 @@ export default function ServicesCatalog({
   const [formError, setFormError] = useState<string | null>(null);
 
   const isAdmin = session.role === 'ADMIN';
-  const isVisitor = session.role === 'CUSTOMER';
 
   const archivedCount = useMemo(
     () => services.filter((s) => !s.active).length,
@@ -229,9 +228,6 @@ export default function ServicesCatalog({
       }
     }
   };
-
-  const previewPrice = parseFloat(price);
-  const showSplitPreview = !isNaN(previewPrice) && previewPrice > 0;
 
   return (
     <div className="space-y-6">
@@ -435,18 +431,6 @@ export default function ServicesCatalog({
                     </span>
                   </div>
 
-                  {!isVisitor && (
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-                      <span>
-                        Profissional (60%):{' '}
-                        <strong className="text-confirmed-fg font-semibold">
-                          {formatCurrency(service.price * 0.6)}
-                        </strong>
-                      </span>
-                      <span>Salão (40%): {formatCurrency(service.price * 0.4)}</span>
-                    </div>
-                  )}
-
                   {isAdmin && (
                     <div className="pt-1.5">
                       {!service.active ? (
@@ -624,18 +608,10 @@ export default function ServicesCatalog({
               />
             </div>
 
-            {showSplitPreview && (
-              <div className="px-4 py-2.5 rounded-xl bg-secondary/60 border border-border flex items-center justify-between text-xs tabular-nums">
-                <span className="text-muted-foreground">Divisão automática:</span>
-                <span>
-                  Profissional (60%):{' '}
-                  <strong className="text-confirmed-fg">
-                    {formatCurrency(previewPrice * 0.6)}
-                  </strong>{' '}
-                  · Salão (40%): <strong>{formatCurrency(previewPrice * 0.4)}</strong>
-                </span>
-              </div>
-            )}
+            <p className="text-xs text-muted-foreground">
+              O repasse é calculado automaticamente de acordo com a porcentagem configurada no
+              perfil de cada profissional.
+            </p>
 
             <DialogFooter className="pt-2 gap-2">
               <Button

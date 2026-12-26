@@ -111,13 +111,20 @@ export async function getAppointments(dateStr: string) {
     const startOfDay = new Date(`${cleanDate}T00:00:00.000-03:00`);
     const endOfDay = new Date(`${cleanDate}T23:59:59.999-03:00`);
 
-    const appointments = await db.appointment.findMany({
-      where: {
-        date: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
+    const whereClause: Record<string, unknown> = {
+      date: {
+        gte: startOfDay,
+        lte: endOfDay,
       },
+    };
+
+    // Strict RBAC isolation: a professional only receives her own appointments
+    if (session?.role === 'PROFESSIONAL' && session.professionalId) {
+      whereClause.professionalId = session.professionalId;
+    }
+
+    const appointments = await db.appointment.findMany({
+      where: whereClause,
       include: {
         professional: true,
         service: true,
@@ -132,10 +139,40 @@ export async function getAppointments(dateStr: string) {
         ...app,
         clientName: 'Horário Reservado',
         clientPhone: '',
+        pricePaid: 0,
+        ...(app.professional
+          ? {
+              professional: {
+                ...app.professional,
+                commissionRate: 0,
+              },
+            }
+          : {}),
       }));
     }
 
-    return appointments;
+    if (session?.role === 'PROFESSIONAL') {
+      return appointments.map((app) => ({
+        ...app,
+        settledCommissionAmount:
+          (app.pricePaid ?? 0) * (app.professional?.commissionRate ?? 0.6),
+        pricePaid: 0,
+        ...(app.professional
+          ? {
+              professional: {
+                ...app.professional,
+                commissionRate: 0, // Never expose % to professional
+              },
+            }
+          : {}),
+      }));
+    }
+
+    return appointments.map((app) => ({
+      ...app,
+      settledCommissionAmount:
+        (app.pricePaid ?? 0) * (app.professional?.commissionRate ?? 0.6),
+    }));
   } catch (error) {
     console.error('Error fetching appointments:', error);
     return [];

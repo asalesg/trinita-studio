@@ -8,6 +8,7 @@ import {
   removeOrRestoreService,
   archiveOrDeleteProfessional,
   getProfessionalProfileReport,
+  updateProfessionalCommissionRate,
 } from './actions';
 import { db } from '@/lib/db';
 import * as auth from '@/features/auth/actions';
@@ -225,6 +226,45 @@ describe('Professionals & Services Server Actions', () => {
       expect(res.data?.horizons.lastWeek.commission).toBe(60.0);
       expect(res.data?.horizons.annual.settledCommission).toBe(60.0);
       expect(res.data?.monthlyBreakdown).toHaveLength(12);
+      // Professional must NEVER receive commissionRate or salon gross
+      expect(res.data?.professional.commissionRate).toBeNull();
+      expect(res.data?.horizons.lastWeek.gross).toBeNull();
+      expect(res.data?.recentAppointments[0].grossPrice).toBeNull();
+    });
+  });
+
+  describe('updateProfessionalCommissionRate', () => {
+    it('should block PROFESSIONAL from changing commission rate', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-thais',
+      });
+
+      const res = await updateProfessionalCommissionRate('prof-thais', 0.8);
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('Não autorizado');
+    });
+
+    it('should allow ADMIN to set custom commission rate', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.professional, 'update').mockResolvedValue({
+        id: 'prof-thais',
+        commissionRate: 0.65,
+      } as any);
+
+      const res = await updateProfessionalCommissionRate('prof-thais', 0.65);
+      expect(res.success).toBe(true);
+      expect(res.professional?.commissionRate).toBe(0.65);
     });
   });
 

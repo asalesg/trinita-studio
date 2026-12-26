@@ -38,6 +38,11 @@ export function formatCurrency(value: number): string {
   return currencyFormatter.format(value);
 }
 
+export function formatPercent(rate: number): string {
+  const pct = Math.round(rate * 1000) / 10;
+  return Number.isInteger(pct) ? `${pct}%` : `${String(pct).replace('.', ',')}%`;
+}
+
 export function formatDateTime(date: Date | string): string {
   return dateTimeFormatter.format(typeof date === 'string' ? new Date(date) : date);
 }
