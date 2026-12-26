@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getAppointments, createAppointment, deleteAppointment, confirmAppointmentOccurrence } from './actions';
+import {
+  getAppointments,
+  getClients,
+  createQuickClient,
+  createAppointment,
+  deleteAppointment,
+  confirmAppointmentOccurrence,
+} from './actions';
 import { db } from '@/lib/db';
 import * as auth from '@/features/auth/actions';
 
@@ -205,6 +212,61 @@ describe('Schedule Slice Server Actions', () => {
       const res = await confirmAppointmentOccurrence('app-1', 'CONFIRMED');
       expect(res.success).toBe(true);
       expect(res.appointment?.status).toBe('CONFIRMED');
+    });
+  });
+
+  describe('getClients & createQuickClient', () => {
+    it('should return empty list for CUSTOMER role (privacy)', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-c',
+        username: 'cliente',
+        name: 'Visitante',
+        role: 'CUSTOMER',
+        professionalId: null,
+      });
+
+      const res = await getClients('maria');
+      expect(res).toEqual([]);
+    });
+
+    it('should validate required name and phone on createQuickClient', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-a',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      const noName = await createQuickClient({ name: '  ', phone: '(11) 99999-9999' });
+      expect(noName.success).toBe(false);
+
+      const badPhone = await createQuickClient({ name: 'Maria', phone: '123' });
+      expect(badPhone.success).toBe(false);
+    });
+
+    it('should upsert client when name and phone are valid', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-a',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.client, 'upsert').mockResolvedValue({
+        id: 'cli-1',
+        name: 'Maria Oliveira',
+        phone: '(11) 99999-8888',
+      } as any);
+
+      const res = await createQuickClient({
+        name: 'Maria Oliveira',
+        phone: '(11) 99999-8888',
+      });
+      expect(res.success).toBe(true);
+      expect(res.client?.name).toBe('Maria Oliveira');
+      expect(res.client?.phone).toBe('(11) 99999-8888');
     });
   });
 });

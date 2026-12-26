@@ -6,6 +6,101 @@ import { getSession } from '@/features/auth/actions';
 import { revalidatePath } from 'next/cache';
 import { RecurrenceType, AppointmentStatus } from '@prisma/client';
 
+export interface ClientOption {
+  id: string;
+  name: string;
+  phone: string;
+}
+
+export async function getClients(search?: string): Promise<ClientOption[]> {
+  try {
+    const session = await getSession();
+    if (!session || session.role === 'CUSTOMER') {
+      return [];
+    }
+
+    const q = search?.trim().toLowerCase() ?? '';
+    const savedClients = await db.client.findMany({
+      orderBy: { name: 'asc' },
+    });
+
+    const pastAppointments = await db.appointment.findMany({
+      select: { clientName: true, clientPhone: true },
+      distinct: ['clientName', 'clientPhone'],
+      orderBy: { clientName: 'asc' },
+    });
+
+    const byKey = new Map<string, ClientOption>();
+
+    for (const c of savedClients) {
+      const key = `${c.name.trim().toLowerCase()}|${c.phone.replace(/\D/g, '')}`;
+      byKey.set(key, { id: c.id, name: c.name, phone: c.phone });
+    }
+
+    for (const app of pastAppointments) {
+      if (!app.clientName.trim() || !app.clientPhone.trim()) continue;
+      const key = `${app.clientName.trim().toLowerCase()}|${app.clientPhone.replace(/\D/g, '')}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          id: `hist-${key}`,
+          name: app.clientName,
+          phone: app.clientPhone,
+        });
+      }
+    }
+
+    const all = Array.from(byKey.values()).sort((a, b) =>
+      a.name.localeCompare(b.name, 'pt-BR')
+    );
+
+    if (!q) return all;
+
+    return all.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        c.phone.replace(/\D/g, '').includes(q.replace(/\D/g, '') || '__no_digits__')
+    );
+  } catch (error) {
+    console.error('Error fetching clients:', error);
+    return [];
+  }
+}
+
+export async function createQuickClient(input: { name: string; phone: string }) {
+  try {
+    const session = await getSession();
+    if (!session || session.role === 'CUSTOMER') {
+      return { success: false, error: 'Não autorizado para cadastrar clientes.' };
+    }
+
+    const name = input.name.trim();
+    const phone = input.phone.trim();
+
+    if (!name) {
+      return { success: false, error: 'O nome da cliente é obrigatório.' };
+    }
+    if (!phone || phone.replace(/\D/g, '').length < 8) {
+      return { success: false, error: 'Informe um telefone válido com DDD.' };
+    }
+
+    const client = await db.client.upsert({
+      where: { phone },
+      update: { name },
+      create: { name, phone },
+    });
+
+    revalidatePath('/dashboard');
+    return {
+      success: true,
+      client: { id: client.id, name: client.name, phone: client.phone } as ClientOption,
+    };
+  } catch (error) {
+    console.error('Error creating quick client:', error);
+    return { success: false, error: 'Erro ao cadastrar cliente.' };
+  }
+}
+
 export async function getAppointments(dateStr: string) {
   try {
     const session = await getSession();

@@ -22,9 +22,12 @@ import {
 } from '@/components/ui/select';
 import {
   getAppointments,
+  getClients,
+  createQuickClient,
   createAppointment,
   deleteAppointment,
   confirmAppointmentOccurrence,
+  ClientOption,
 } from '@/features/schedule/actions';
 import {
   Professional,
@@ -110,6 +113,17 @@ export default function ScheduleDashboard({
   const [clientPhone, setClientPhone] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Client search & quick registration
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [clientsLoading, setClientsLoading] = useState(false);
+  const [clientSearch, setClientSearch] = useState('');
+  const [showClientSuggestions, setShowClientSuggestions] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickName, setQuickName] = useState('');
+  const [quickPhone, setQuickPhone] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+
   // View Appointment Details Modal (Admin / Professional only)
   const [selectedApp, setSelectedApp] = useState<AppointmentWithRelations | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -171,6 +185,14 @@ export default function ScheduleDashboard({
     ? activeServices.filter((s) => s.category === selectedBookingProf.type)
     : activeServices;
 
+  const loadClientsList = useCallback(async () => {
+    if (isReadOnly) return;
+    setClientsLoading(true);
+    const list = await getClients();
+    setClients(list);
+    setClientsLoading(false);
+  }, [isReadOnly]);
+
   const openBookingModal = (slot: string, profId: string) => {
     const targetProfId = profId || displayedProfessionals[0]?.id || '';
     setSelectedSlot(slot);
@@ -179,8 +201,77 @@ export default function ScheduleDashboard({
     setRecurrence('NONE');
     setClientName('');
     setClientPhone('');
+    setClientSearch('');
+    setShowClientSuggestions(false);
+    setQuickAddOpen(false);
+    setQuickName('');
+    setQuickPhone('');
+    setQuickError(null);
     setFormError(null);
     setIsBookOpen(true);
+    void loadClientsList();
+  };
+
+  const filteredClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    if (!q) return clients.slice(0, 8);
+    return clients
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q) ||
+          (digits.length > 0 && c.phone.replace(/\D/g, '').includes(digits))
+      )
+      .slice(0, 8);
+  }, [clients, clientSearch]);
+
+  const handleSelectClient = (client: ClientOption) => {
+    setClientName(client.name);
+    setClientPhone(client.phone);
+    setClientSearch('');
+    setShowClientSuggestions(false);
+    setQuickAddOpen(false);
+    setFormError(null);
+  };
+
+  const handleQuickCreateClient = async () => {
+    setQuickError(null);
+    if (!quickName.trim()) {
+      setQuickError('O nome da cliente é obrigatório.');
+      return;
+    }
+    if (!quickPhone.trim() || quickPhone.replace(/\D/g, '').length < 8) {
+      setQuickError('O telefone é obrigatório (informe com DDD).');
+      return;
+    }
+
+    setQuickBusy(true);
+    const res = await createQuickClient({
+      name: quickName.trim(),
+      phone: quickPhone.trim(),
+    });
+    setQuickBusy(false);
+
+    if (res.success && res.client) {
+      setClients((prev) => {
+        const exists = prev.some((c) => c.phone === res.client!.phone);
+        if (exists) {
+          return prev.map((c) => (c.phone === res.client!.phone ? res.client! : c));
+        }
+        return [res.client!, ...prev].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      });
+      setClientName(res.client.name);
+      setClientPhone(res.client.phone);
+      setClientSearch('');
+      setShowClientSuggestions(false);
+      setQuickAddOpen(false);
+      setQuickName('');
+      setQuickPhone('');
+      setFormError(null);
+    } else {
+      setQuickError(res.error || 'Erro ao cadastrar cliente.');
+    }
   };
 
   const openDetailsModal = (app: AppointmentWithRelations) => {
@@ -1007,48 +1098,190 @@ export default function ScheduleDashboard({
               </Select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="clientName">Nome da Cliente</Label>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="clientSearchInput">Cliente</Label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAddOpen((prev) => {
+                      const next = !prev;
+                      if (next && !quickName && clientSearch.trim()) {
+                        setQuickName(clientSearch.trim());
+                      }
+                      setQuickError(null);
+                      return next;
+                    });
+                    setShowClientSuggestions(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline underline-offset-4"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  {quickAddOpen ? 'Voltar para busca' : 'Cadastro rápido'}
+                </button>
+              </div>
+
+              {clientName && clientPhone && !quickAddOpen ? (
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-primary/40 bg-accent/45">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <User className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+                    <div className="flex flex-wrap items-baseline gap-x-2 min-w-0">
+                      <span className="text-sm font-semibold text-foreground truncate">
+                        {clientName}
+                      </span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {clientPhone}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientName('');
+                      setClientPhone('');
+                      setClientSearch('');
+                      setShowClientSuggestions(true);
+                    }}
+                    className="text-xs font-medium text-primary hover:underline underline-offset-4 shrink-0"
+                  >
+                    Trocar
+                  </button>
+                </div>
+              ) : quickAddOpen ? (
+                <div className="p-3.5 rounded-xl border border-border bg-secondary/45 space-y-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Cadastro rápido de cliente (nome e telefone obrigatórios)
+                  </p>
+                  {quickError && (
+                    <div
+                      role="alert"
+                      aria-live="polite"
+                      className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+                    >
+                      {quickError}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="quickClientName" className="text-xs">
+                        Nome *
+                      </Label>
+                      <Input
+                        id="quickClientName"
+                        autoComplete="off"
+                        placeholder="Ex: Maria Oliveira…"
+                        value={quickName}
+                        onChange={(e) => setQuickName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="quickClientPhone" className="text-xs">
+                        Telefone *
+                      </Label>
+                      <Input
+                        id="quickClientPhone"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="off"
+                        placeholder="(11) 99999-9999…"
+                        value={quickPhone}
+                        onChange={(e) => setQuickPhone(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setQuickAddOpen(false);
+                        setQuickError(null);
+                      }}
+                      className="rounded-full text-xs"
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={quickBusy}
+                      onClick={handleQuickCreateClient}
+                      className="rounded-full text-xs bg-primary text-primary-foreground hover:bg-primary/90"
+                    >
+                      {quickBusy ? 'Salvando…' : 'Salvar e selecionar'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
                 <div className="relative">
                   <User
                     className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
                     aria-hidden="true"
                   />
                   <Input
-                    id="clientName"
-                    name="clientName"
+                    id="clientSearchInput"
+                    name="clientSearch"
                     autoComplete="off"
-                    placeholder="Ex: Maria Oliveira…"
-                    value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
+                    placeholder="Buscar cliente por nome ou telefone…"
+                    value={clientSearch}
+                    onFocus={() => setShowClientSuggestions(true)}
+                    onChange={(e) => {
+                      setClientSearch(e.target.value);
+                      setShowClientSuggestions(true);
+                    }}
                     className="pl-9"
-                    required
                   />
-                </div>
-              </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="clientPhone">Telefone</Label>
-                <div className="relative">
-                  <Phone
-                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    id="clientPhone"
-                    name="clientPhone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="off"
-                    placeholder="(11) 99999-9999…"
-                    value={clientPhone}
-                    onChange={(e) => setClientPhone(e.target.value)}
-                    className="pl-9"
-                    required
-                  />
+                  {showClientSuggestions && (
+                    <div className="mt-1.5 rounded-xl border border-border bg-popover shadow-md overflow-hidden max-h-52 overflow-y-auto">
+                      {clientsLoading ? (
+                        <div className="px-3.5 py-3 text-xs text-muted-foreground flex items-center gap-2">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          Carregando clientes…
+                        </div>
+                      ) : filteredClients.length === 0 ? (
+                        <div className="px-3.5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">
+                            Nenhuma cliente encontrada.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickName(clientSearch.trim());
+                              setQuickPhone('');
+                              setQuickAddOpen(true);
+                              setShowClientSuggestions(false);
+                            }}
+                            className="font-semibold text-primary hover:underline underline-offset-4"
+                          >
+                            + Cadastrar “{clientSearch.trim() || 'nova'}”
+                          </button>
+                        </div>
+                      ) : (
+                        <ul role="listbox" aria-label="Clientes encontradas" className="divide-y divide-border/60">
+                          {filteredClients.map((c) => (
+                            <li key={c.id}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectClient(c)}
+                                className="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-accent/55 transition-colors text-xs sm:text-sm"
+                              >
+                                <span className="font-medium text-foreground truncate">
+                                  {c.name}
+                                </span>
+                                <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                                  {c.phone}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
 
             <DialogFooter className="pt-3 gap-2">
