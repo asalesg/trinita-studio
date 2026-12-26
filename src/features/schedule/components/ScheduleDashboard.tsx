@@ -1214,27 +1214,29 @@ export default function ScheduleDashboard({
                   </div>
                 </div>
               ) : (
-                <div className="relative">
-                  <User
-                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    id="clientSearchInput"
-                    name="clientSearch"
-                    autoComplete="off"
-                    placeholder="Buscar cliente por nome ou telefone…"
-                    value={clientSearch}
-                    onFocus={() => setShowClientSuggestions(true)}
-                    onChange={(e) => {
-                      setClientSearch(e.target.value);
-                      setShowClientSuggestions(true);
-                    }}
-                    className="pl-9"
-                  />
+                <div className="space-y-1.5">
+                  <div className="relative">
+                    <User
+                      className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      id="clientSearchInput"
+                      name="clientSearch"
+                      autoComplete="off"
+                      placeholder="Buscar cliente por nome ou telefone…"
+                      value={clientSearch}
+                      onFocus={() => setShowClientSuggestions(true)}
+                      onChange={(e) => {
+                        setClientSearch(e.target.value);
+                        setShowClientSuggestions(true);
+                      }}
+                      className="pl-9"
+                    />
+                  </div>
 
                   {showClientSuggestions && (
-                    <div className="mt-1.5 rounded-xl border border-border bg-popover shadow-md overflow-hidden max-h-52 overflow-y-auto">
+                    <div className="rounded-xl border border-border bg-popover shadow-md overflow-hidden max-h-52 overflow-y-auto">
                       {clientsLoading ? (
                         <div className="px-3.5 py-3 text-xs text-muted-foreground flex items-center gap-2">
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
