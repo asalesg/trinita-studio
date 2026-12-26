@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 
 function run(command) {
   execSync(command, { stdio: 'inherit' });
@@ -17,5 +18,8 @@ if (process.env.VERCEL && isPostgres) {
   run('npx prisma db push --skip-generate');
   run('npx tsx prisma/seed.ts --if-empty');
 }
+
+// Clear stale Turbopack font cache in Next.js 16 to avoid cached next/font/google resolution bug
+rmSync('.next', { recursive: true, force: true });
 
 run('npx next build');
