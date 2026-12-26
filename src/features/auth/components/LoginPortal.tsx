@@ -2,11 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  login,
-  loginWithCredentials,
-  LoginEmployeeOption,
-} from '@/features/auth/actions';
+import { login, loginWithCredentials } from '@/features/auth/actions';
 import {
   ShieldCheck,
   Users,
@@ -25,11 +21,9 @@ import ThemeToggle from '@/components/ThemeToggle';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { SPECIALTY_LABELS } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
 interface LoginPortalProps {
-  employees: LoginEmployeeOption[];
+  demoEmployeeUsername: string;
   googleConfigured: boolean;
 }
 
@@ -56,20 +50,27 @@ function GoogleIcon({ className }: { className?: string }) {
   );
 }
 
-export default function LoginPortal({ employees, googleConfigured }: LoginPortalProps) {
+export default function LoginPortal({
+  demoEmployeeUsername,
+  googleConfigured,
+}: LoginPortalProps) {
   const router = useRouter();
-  const [loadingUser, setLoadingUser] = useState<string | null>(null);
+  const [loadingPortal, setLoadingPortal] = useState<'ADMIN' | 'PROFESSIONAL' | 'CUSTOMER' | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
 
-  // Expandable credential panel ('ADMIN' | 'PROFESSIONAL' | null)
   const [openAuthPanel, setOpenAuthPanel] = useState<'ADMIN' | 'PROFESSIONAL' | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submittingCreds, setSubmittingCreds] = useState(false);
 
-  const handleQuickLogin = async (username: string) => {
-    setLoadingUser(username);
+  const handlePortalDemoEntry = async (
+    portal: 'ADMIN' | 'PROFESSIONAL' | 'CUSTOMER',
+    username: string
+  ) => {
+    setLoadingPortal(portal);
     setError(null);
     setInfoNotice(null);
     const result = await login(username);
@@ -78,7 +79,7 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
       router.refresh();
     } else {
       setError(result.error || 'Não foi possível entrar. Tente novamente.');
-      setLoadingUser(null);
+      setLoadingPortal(null);
     }
   };
 
@@ -87,8 +88,8 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
     if (!googleConfigured) {
       setInfoNotice(
         portal === 'ADMIN'
-          ? 'Login com Google ainda está em modo demonstração. Quando ativarmos a integração do Google, somente os e-mails de Rô, Néia e André (asalesg@gmail.com) serão autorizados aqui. Por enquanto, use os botões de demonstração ou e-mail e senha.'
-          : 'Login com Google ainda está em modo demonstração. Quando ativarmos a integração do Google, cada funcionária entrará automaticamente usando o e-mail cadastrado no perfil dela em Equipe. Por enquanto, escolha uma funcionária no modo demonstração ou entre com e-mail e senha.'
+          ? 'Login com Google pronto para ativação. Somente e-mails com permissão de ADM poderão entrar aqui. Por enquanto, use o botão Entrar como ADM ou e-mail e senha.'
+          : 'Login com Google pronto para ativação. Cada funcionária entrará automaticamente usando o e-mail cadastrado no perfil dela em Equipe. Por enquanto, use o botão Entrar como Funcionária ou e-mail e senha.'
       );
       return;
     }
@@ -155,9 +156,7 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
                 id={`email-${portal}`}
                 type="email"
                 autoComplete="email"
-                placeholder={
-                  portal === 'ADMIN' ? 'ro@gmail.com' : 'email-do-perfil@gmail.com'
-                }
+                placeholder="seuemail@gmail.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="pl-8.5 h-9 text-sm"
@@ -238,7 +237,7 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
         </dl>
       </section>
 
-      {/* Right portal selector */}
+      {/* Right clean 3-button portal */}
       <main className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-14">
         <div className="hidden lg:flex justify-end">
           <ThemeToggle />
@@ -250,9 +249,8 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
               Como deseja entrar?
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              O acesso da equipe é liberado automaticamente pelo e-mail cadastrado no perfil de cada
-              profissional. Enquanto o login com Google não está ativado, você pode testar cada visão
-              no modo demonstração abaixo.
+              Selecione o seu tipo de acesso abaixo. O acesso da equipe é liberado pelo e-mail
+              cadastrado no perfil de cada profissional.
             </p>
           </div>
 
@@ -278,80 +276,68 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
           )}
 
           <div className="space-y-3.5">
-            {/* 1. ADM (Somente Rô e Néia) */}
+            {/* 1. ADM */}
             <div className="rounded-2xl border border-border bg-card p-5 space-y-3.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-base text-foreground">
-                        ADM — Administração
-                      </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
-                        Rô, Néia e André (Validação)
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                      Agenda completa do estúdio, cadastro de serviços e equipe, definição de % e
-                      fechamento semanal da sexta-feira.
-                    </p>
+              <div className="flex items-start gap-3.5">
+                <span className="w-10 h-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-base text-foreground">
+                      Administração (ADM)
+                    </span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
+                      Acesso restrito
+                    </span>
                   </div>
+                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                    Gestão completa da agenda, catálogo de serviços, equipe, repasses e fechamento
+                    semanal.
+                  </p>
                 </div>
               </div>
 
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                  Acesso rápido de demonstração
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    { username: 'ro', label: 'Rô (ADM)' },
-                    { username: 'neia', label: 'Néia (ADM)' },
-                    { username: 'andre', label: 'André (ADM)' },
-                  ].map((adm) => {
-                    const isLoading = loadingUser === adm.username;
-                    return (
-                      <button
-                        key={adm.username}
-                        type="button"
-                        onClick={() => handleQuickLogin(adm.username)}
-                        disabled={loadingUser !== null}
-                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-border bg-secondary/55 hover:bg-primary hover:text-primary-foreground hover:border-primary text-sm font-semibold text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                      >
-                        <span>{adm.label}</span>
-                        {isLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
                 <button
                   type="button"
                   onClick={() => toggleAuthPanel('ADMIN')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4 pt-1"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4"
                 >
                   {openAuthPanel === 'ADMIN' ? (
                     <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
                     <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  Entrar com Google ou E-mail e Senha
+                  Google ou E-mail e Senha
                 </button>
+
+                <Button
+                  type="button"
+                  onClick={() => handlePortalDemoEntry('ADMIN', 'ro')}
+                  disabled={loadingPortal !== null}
+                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5 h-9 text-xs font-semibold"
+                >
+                  {loadingPortal === 'ADMIN' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                      Entrando…
+                    </>
+                  ) : (
+                    <>
+                      Entrar como ADM
+                      <ArrowRight className="h-3.5 w-3.5 ml-1.5" aria-hidden="true" />
+                    </>
+                  )}
+                </Button>
               </div>
 
               {openAuthPanel === 'ADMIN' && renderAuthDrawer('ADMIN')}
             </div>
 
-            {/* 2. FUNCIONÁRIAS (Todas cadastradas no sistema) */}
+            {/* 2. FUNCIONÁRIAS */}
             <div className="rounded-2xl border border-border bg-card p-5 space-y-3.5">
-              <div className="flex items-start gap-3.5 min-w-0">
+              <div className="flex items-start gap-3.5">
                 <span className="w-10 h-10 rounded-xl bg-secondary text-primary flex items-center justify-center shrink-0">
                   <Users className="h-5 w-5" aria-hidden="true" />
                 </span>
@@ -361,77 +347,57 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
                       Funcionárias
                     </span>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
-                      Equipe cadastrada ({employees.length})
+                      Equipe cadastrada
                     </span>
                   </div>
                   <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                    Todas as profissionais ativas acessam sua própria agenda, repasses e extrato
-                    para IR usando o <strong>e-mail salvo no perfil</strong> (Google ou senha).
+                    Acesso individual para todas as profissionais cadastradas visualizarem sua
+                    agenda, seus repasses e seu extrato anual para IR.
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-                  Testar visão individual (demonstração — qualquer funcionária)
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {employees.map((emp) => {
-                    const isLoading = loadingUser === emp.username;
-                    const isExample = emp.username === 'thais';
-                    const specText = emp.specialties
-                      .map((s) => SPECIALTY_LABELS[s])
-                      .join(' · ');
-
-                    return (
-                      <button
-                        key={emp.username}
-                        type="button"
-                        onClick={() => handleQuickLogin(emp.username)}
-                        disabled={loadingUser !== null}
-                        title={`Entrar na visão individual de ${emp.name} (${specText})`}
-                        className={cn(
-                          'inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
-                          isExample
-                            ? 'border-primary/45 bg-accent/55 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary'
-                            : 'border-border bg-secondary/45 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary'
-                        )}
-                      >
-                        <span>{emp.name}</span>
-                        {isExample && (
-                          <span className="text-[10px] font-medium opacity-75">(exemplo)</span>
-                        )}
-                        {isLoading ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ArrowRight className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
                 <button
                   type="button"
                   onClick={() => toggleAuthPanel('PROFESSIONAL')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4 pt-1"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4"
                 >
                   {openAuthPanel === 'PROFESSIONAL' ? (
                     <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
                     <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  Entrar com Google ou E-mail e Senha
+                  Google ou E-mail e Senha
                 </button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handlePortalDemoEntry('PROFESSIONAL', demoEmployeeUsername)}
+                  disabled={loadingPortal !== null}
+                  className="rounded-full border-border bg-secondary/50 hover:bg-primary hover:text-primary-foreground hover:border-primary px-5 h-9 text-xs font-semibold"
+                >
+                  {loadingPortal === 'PROFESSIONAL' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                      Entrando…
+                    </>
+                  ) : (
+                    <>
+                      Entrar como Funcionária
+                      <ArrowRight className="h-3.5 w-3.5 ml-1.5" aria-hidden="true" />
+                    </>
+                  )}
+                </Button>
               </div>
 
               {openAuthPanel === 'PROFESSIONAL' && renderAuthDrawer('PROFESSIONAL')}
             </div>
 
-            {/* 3. VISITANTE / CLIENTE (WhatsApp e Instagram — somente consulta) */}
+            {/* 3. VISITANTE / CLIENTE */}
             <div className="rounded-2xl border border-primary/25 bg-accent/25 p-5 space-y-3.5">
-              <div className="flex items-start gap-3.5 min-w-0">
+              <div className="flex items-start gap-3.5">
                 <span className="w-10 h-10 rounded-xl bg-card border border-border text-primary flex items-center justify-center shrink-0">
                   <Eye className="h-5 w-5" aria-hidden="true" />
                 </span>
@@ -441,14 +407,14 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
                       Visitante / Cliente
                     </span>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-card border border-border text-muted-foreground font-medium">
-                      WhatsApp &amp; Instagram · Somente leitura
+                      Somente consulta
                     </span>
                   </div>
                   <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                    Consulte se há horário disponível de <strong>Manicure</strong>,{' '}
+                    Consulte horários livres de <strong>Manicure</strong>,{' '}
                     <strong>Cabeleireira</strong> ou <strong>Depilação</strong> e a tabela de
-                    valores — sem exibir dados de outras clientes. Para marcar, fale diretamente
-                    com o salão.
+                    valores — sem exibir dados de outras clientes. Para agendar, chame o salão no
+                    WhatsApp.
                   </p>
                 </div>
               </div>
@@ -456,15 +422,15 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-0.5">
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <MessageCircle className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
-                  Visitantes apenas consultam — agendamentos são feitos pelo salão.
+                  Visitantes apenas visualizam — não podem agendar.
                 </span>
                 <Button
                   type="button"
-                  onClick={() => handleQuickLogin('cliente')}
-                  disabled={loadingUser !== null}
+                  onClick={() => handlePortalDemoEntry('CUSTOMER', 'cliente')}
+                  disabled={loadingPortal !== null}
                   className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5 h-9 text-xs font-semibold shrink-0"
                 >
-                  {loadingUser === 'cliente' ? (
+                  {loadingPortal === 'CUSTOMER' ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
                       Abrindo horários…
@@ -482,7 +448,7 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
         </div>
 
         <footer className="text-xs text-muted-foreground text-center lg:text-left pt-4">
-          Trinitá Studio · Link direto para Status do WhatsApp e Bio do Instagram:{' '}
+          Trinitá Studio · Link direto para WhatsApp e Instagram:{' '}
           <span className="font-medium text-foreground">/horarios</span>
         </footer>
       </main>

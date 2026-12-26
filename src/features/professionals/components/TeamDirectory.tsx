@@ -285,9 +285,8 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
           </p>
           <p>
             O <strong>e-mail cadastrado no perfil</strong> de cada funcionária libera automaticamente
-            o login dela (Google ou e-mail e senha). Somente <strong>Rô</strong>,{' '}
-            <strong>Néia</strong> e <strong>André</strong> (asalesg@gmail.com) são ADM. Visitantes
-            entram apenas para ver horários livres.
+            o login dela (Google ou e-mail e senha). Visitantes acessam apenas para consultar
+            horários livres.
           </p>
         </div>
         <Button
