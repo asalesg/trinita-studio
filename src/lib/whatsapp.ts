@@ -51,15 +51,15 @@ export function buildConfirmationMessage(app: WhatsAppAppointmentPayload): strin
   const endLabel = formatEndTime(app.date, app.durationMinutes ?? 30);
   const recurrenceNote =
     app.recurrence && app.recurrence !== 'NONE'
-      ? `\n🔁 ${RECURRENCE_LABELS[app.recurrence]}`
+      ? `\n- ${RECURRENCE_LABELS[app.recurrence]}`
       : '';
 
   return [
-    `Olá, *${firstName}*! Tudo bem? ✨`,
+    `Olá, *${firstName}*! Tudo bem?`,
     `Seu horário no *Trinitá Studio* está confirmado:`,
-    `📅 Data: *${dateLabel}*`,
-    `⏰ Horário: *${startLabel} às ${endLabel}*`,
-    `💅 Procedimento: *${app.serviceName}* (com *${app.professionalName}*)${recurrenceNote}`,
+    `- Data: *${dateLabel}*`,
+    `- Horário: *${startLabel} às ${endLabel}*`,
+    `- Procedimento: *${app.serviceName}* (com *${app.professionalName}*)${recurrenceNote}`,
     `Qualquer imprevisto, nos avise por aqui. Te esperamos!`,
   ].join('\n');
 }
@@ -70,8 +70,8 @@ export function buildReminderMessage(app: WhatsAppAppointmentPayload): string {
   const endLabel = formatEndTime(app.date, app.durationMinutes ?? 30);
 
   return [
-    `Oi, *${firstName}*! Passando para lembrar do seu horário *hoje às ${startLabel}* (até ${endLabel}) aqui no *Trinitá Studio* ✨`,
-    `💅 Procedimento: *${app.serviceName}* com *${app.professionalName}*.`,
+    `Oi, *${firstName}*! Passando para lembrar do seu horário *hoje às ${startLabel}* (até ${endLabel}) aqui no *Trinitá Studio*.`,
+    `- Procedimento: *${app.serviceName}* com *${app.professionalName}*.`,
     `Estamos te esperando! Se precisar ajustar algo, é só responder por aqui.`,
   ].join('\n');
 }

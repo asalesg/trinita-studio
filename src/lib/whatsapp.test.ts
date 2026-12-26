@@ -33,6 +33,7 @@ describe('WhatsApp wa.me Helper', () => {
     expect(decoded).toContain('Esmaltação em Gel');
     expect(decoded).toContain('Thais');
     expect(decoded).toContain('semanal');
+    expect(decoded).not.toMatch(/[\uD800-\uDFFF\uFFFD]/);
   });
 
   it('builds a valid 2-hour reminder wa.me URL and returns null for invalid phone', () => {
