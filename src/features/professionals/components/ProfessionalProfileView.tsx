@@ -57,6 +57,7 @@ import {
   formatDateTime,
   formatPercent,
   formatShortDate,
+  getProfessionalSpecialties,
   getSpecialtyBadgeClass,
   PAYMENT_METHOD_LABELS,
   SPECIALTY_LABELS,
@@ -98,7 +99,9 @@ export default function ProfessionalProfileView({
   // Edit Profile Modal (Admin only)
   const [editOpen, setEditOpen] = useState(false);
   const [name, setName] = useState(professional.name);
-  const [type, setType] = useState<ProfessionalType>(professional.type);
+  const [selectedSpecialties, setSelectedSpecialties] = useState<ProfessionalType[]>(
+    getProfessionalSpecialties(professional)
+  );
   const [phone, setPhone] = useState(professional.phone || '');
   const [email, setEmail] = useState(professional.email || '');
   const [document, setDocument] = useState(professional.document || '');
@@ -128,7 +131,7 @@ export default function ProfessionalProfileView({
   const openEditModal = () => {
     if (!isAdmin) return;
     setName(professional.name);
-    setType(professional.type);
+    setSelectedSpecialties(getProfessionalSpecialties(professional));
     setPhone(professional.phone || '');
     setEmail(professional.email || '');
     setDocument(professional.document || '');
@@ -143,10 +146,25 @@ export default function ProfessionalProfileView({
     setEditOpen(true);
   };
 
+  const toggleEditSpecialty = (spec: ProfessionalType) => {
+    setSelectedSpecialties((prev) => {
+      if (prev.includes(spec)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((item) => item !== spec);
+      }
+      return [...prev, spec];
+    });
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin) return;
     setEditError(null);
+
+    if (selectedSpecialties.length === 0) {
+      setEditError('Selecione ao menos uma especialidade.');
+      return;
+    }
 
     const pct = parseFloat(commissionPct.replace(',', '.'));
     if (isNaN(pct) || pct <= 0 || pct > 100) {
@@ -157,7 +175,8 @@ export default function ProfessionalProfileView({
     setSaving(true);
     const res = await updateProfessional(professional.id, {
       name,
-      type,
+      type: selectedSpecialties[0],
+      specialties: selectedSpecialties,
       phone,
       email,
       document,
@@ -206,10 +225,13 @@ export default function ProfessionalProfileView({
   };
 
   const handleCopyIRSummary = async () => {
+    const specialtiesLabel = getProfessionalSpecialties(professional)
+      .map((s) => SPECIALTY_LABELS[s])
+      .join(' · ');
     const lines = isAdmin
       ? [
           `DEMONSTRATIVO ANUAL DE RENDIMENTOS — TRINITÁ STUDIO (${report.selectedYear})`,
-          `Profissional: ${professional.name} (${SPECIALTY_LABELS[professional.type]})`,
+          `Profissional: ${professional.name} (${specialtiesLabel})`,
           `CPF / CNPJ (MEI): ${professional.document || 'Não informado'}`,
           `Percentual de repasse configurado: ${pctLabel}`,
           `--------------------------------------------------`,
@@ -298,14 +320,17 @@ export default function ProfessionalProfileView({
                 <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-[-0.02em] text-foreground">
                   {professional.name}
                 </h1>
-                <span
-                  className={cn(
-                    'text-xs px-3 py-0.5 rounded-full font-medium border',
-                    getSpecialtyBadgeClass(professional.type)
-                  )}
-                >
-                  {SPECIALTY_LABELS[professional.type]}
-                </span>
+                {getProfessionalSpecialties(professional).map((spec) => (
+                  <span
+                    key={spec}
+                    className={cn(
+                      'text-xs px-3 py-0.5 rounded-full font-medium border',
+                      getSpecialtyBadgeClass(spec)
+                    )}
+                  >
+                    {SPECIALTY_LABELS[spec]}
+                  </span>
+                ))}
                 {isAdmin && pctLabel && (
                   <span className="text-xs px-3 py-0.5 rounded-full font-semibold bg-accent text-accent-foreground border border-primary/25 tabular-nums">
                     Repasse {pctLabel}
@@ -787,9 +812,9 @@ export default function ProfessionalProfileView({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2 space-y-1.5">
-                  <Label htmlFor="editName">Nome Completo</Label>
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="editName">Nome</Label>
                   <Input
                     id="editName"
                     value={name}
@@ -799,22 +824,31 @@ export default function ProfessionalProfileView({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="editType">Especialidade</Label>
-                  <Select
-                    value={type}
-                    onValueChange={(val) => setType((val as ProfessionalType) || 'MANICURE')}
-                  >
-                    <SelectTrigger id="editType" className="w-full">
-                      <SelectValue placeholder="Especialidade">
-                        {(val) => SPECIALTY_LABELS[val || 'MANICURE'] || 'Manicure'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="MANICURE">Manicure</SelectItem>
-                      <SelectItem value="HAIRDRESSER">Cabeleireira</SelectItem>
-                      <SelectItem value="DEPILATION">Depilação</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Label>Especialidades (pode selecionar mais de uma)</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {(['MANICURE', 'HAIRDRESSER', 'DEPILATION'] as ProfessionalType[]).map(
+                      (spec) => {
+                        const active = selectedSpecialties.includes(spec);
+                        return (
+                          <button
+                            key={spec}
+                            type="button"
+                            onClick={() => toggleEditSpecialty(spec)}
+                            aria-pressed={active}
+                            className={cn(
+                              'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors',
+                              active
+                                ? getSpecialtyBadgeClass(spec)
+                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                            )}
+                          >
+                            {active ? '✓ ' : '+ '}
+                            {SPECIALTY_LABELS[spec]}
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -54,9 +54,10 @@ model User {
 }
 
 model Professional {
-  id             String           @id @default(uuid())
+  id             String             @id @default(uuid())
   name           String
   type           ProfessionalType
+  specialties    ProfessionalType[] @default([])
   phone          String?
   email          String?
   document       String? // CPF ou CNPJ MEI para controle fiscal / IR
@@ -93,9 +94,10 @@ model Client {
 }
 
 model Appointment {
-  id             String            @id @default(uuid())
-  date           DateTime // date and time slot
-  clientName     String
+  id              String            @id @default(uuid())
+  date            DateTime // date and time slot
+  durationMinutes Int               @default(30)
+  clientName      String
   clientPhone    String
   professional   Professional      @relation(fields: [professionalId], references: [id], onDelete: Cascade)
   professionalId String

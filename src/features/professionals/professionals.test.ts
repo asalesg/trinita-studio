@@ -94,6 +94,38 @@ describe('Professionals & Services Server Actions', () => {
       expect(res.professional?.name).toBe('Camila');
       expect(res.username).toBeDefined();
     });
+
+    it('should persist multiple specialties when creating a dual-specialty professional (e.g. Iram)', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      const createSpy = vi.spyOn(db.professional, 'create').mockResolvedValue({
+        id: 'prof-iram',
+        name: 'Iram',
+        type: 'MANICURE',
+        specialties: ['MANICURE', 'HAIRDRESSER'],
+      } as any);
+      vi.spyOn(db.user, 'create').mockResolvedValue({} as any);
+
+      const res = await createProfessional('Iram', 'MANICURE', {
+        specialties: ['MANICURE', 'HAIRDRESSER'],
+      });
+
+      expect(res.success).toBe(true);
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: 'MANICURE',
+            specialties: ['MANICURE', 'HAIRDRESSER'],
+          }),
+        })
+      );
+    });
   });
 
   describe('createService', () => {

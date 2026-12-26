@@ -4,6 +4,7 @@ import {
   getClients,
   createQuickClient,
   createAppointment,
+  updateAppointmentDuration,
   deleteAppointment,
   confirmAppointmentOccurrence,
 } from './actions';
@@ -171,6 +172,7 @@ describe('Schedule Slice Server Actions', () => {
       });
 
       vi.spyOn(db.appointment, 'findFirst').mockResolvedValue(null);
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as any);
       vi.spyOn(db.service, 'findUnique').mockResolvedValue({ id: 's1', price: 40.0 } as any);
       vi.spyOn(db.appointment, 'create').mockResolvedValue({ id: 'app-new' } as any);
 
@@ -186,6 +188,117 @@ describe('Schedule Slice Server Actions', () => {
       expect(res.success).toBe(true);
       // Confirms base creation and checks that create was called for recurrence items
       expect(db.appointment.create).toHaveBeenCalled();
+    });
+
+    it('should reject overlapping appointments based on durationMinutes', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'findFirst').mockResolvedValue(null);
+      vi.spyOn(db.service, 'findUnique').mockResolvedValue({
+        id: 's1',
+        price: 180.0,
+        durationMinutes: 90,
+      } as any);
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-existing',
+          date: new Date('2026-05-30T11:00:00-03:00'),
+          durationMinutes: 60,
+          clientName: 'Juliana',
+        },
+      ] as any);
+
+      // 10:00 + 90m = 11:30 overlaps with 11:00–12:00
+      const res = await createAppointment({
+        dateIso: '2026-05-30T10:00:00-03:00',
+        durationMinutes: 90,
+        clientName: 'Alice',
+        clientPhone: '(11) 99999-1111',
+        professionalId: 'p1',
+        serviceId: 's1',
+      });
+
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('conflita com outro agendamento');
+    });
+  });
+
+  describe('updateAppointmentDuration', () => {
+    it('should block CUSTOMER and other PROFESSIONAL from resizing an appointment', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-c',
+        username: 'cliente',
+        name: 'Visitante',
+        role: 'CUSTOMER',
+        professionalId: null,
+      });
+
+      const resCustomer = await updateAppointmentDuration('app-1', 60);
+      expect(resCustomer.success).toBe(false);
+
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-thais',
+      });
+      vi.spyOn(db.appointment, 'findUnique').mockResolvedValue({
+        id: 'app-1',
+        professionalId: 'prof-iram',
+        date: new Date('2026-05-30T09:00:00-03:00'),
+        durationMinutes: 30,
+      } as any);
+
+      const resOther = await updateAppointmentDuration('app-1', 60);
+      expect(resOther.success).toBe(false);
+      expect(resOther.error).toContain('seus próprios atendimentos');
+    });
+
+    it('should reject stretching into the next appointment and allow valid 15-min stretch', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-admin',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'findUnique').mockResolvedValue({
+        id: 'app-1',
+        professionalId: 'prof-iram',
+        date: new Date('2026-05-30T09:00:00-03:00'),
+        durationMinutes: 30,
+      } as any);
+
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        {
+          id: 'app-2',
+          professionalId: 'prof-iram',
+          date: new Date('2026-05-30T10:00:00-03:00'),
+          durationMinutes: 30,
+          clientName: 'Beatriz',
+        },
+      ] as any);
+
+      const conflictRes = await updateAppointmentDuration('app-1', 90);
+      expect(conflictRes.success).toBe(false);
+      expect(conflictRes.error).toContain('conflita com Beatriz');
+
+      vi.spyOn(db.appointment, 'update').mockResolvedValue({
+        id: 'app-1',
+        durationMinutes: 60,
+      } as any);
+
+      const okRes = await updateAppointmentDuration('app-1', 60);
+      expect(okRes.success).toBe(true);
+      expect(okRes.appointment?.durationMinutes).toBe(60);
     });
   });
 

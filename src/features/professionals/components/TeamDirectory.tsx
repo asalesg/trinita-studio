@@ -22,13 +22,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   UserPlus,
   ArrowRight,
   Phone,
@@ -44,6 +37,7 @@ import {
 import {
   formatCurrency,
   formatPercent,
+  getProfessionalSpecialties,
   getSpecialtyBadgeClass,
   SPECIALTY_LABELS,
 } from '@/lib/format';
@@ -80,7 +74,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   // Create Professional Dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
-  const [type, setType] = useState<ProfessionalType>('MANICURE');
+  const [selectedSpecialties, setSelectedSpecialties] = useState<ProfessionalType[]>(['MANICURE']);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [document, setDocument] = useState('');
@@ -95,7 +89,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
   const visibleTeam = useMemo(() => {
     return team.filter((p) => {
       if (showArchived ? p.active : !p.active) return false;
-      if (filter !== 'ALL' && p.type !== filter) return false;
+      if (filter !== 'ALL' && !getProfessionalSpecialties(p).includes(filter)) return false;
       return true;
     });
   }, [team, showArchived, filter]);
@@ -160,7 +154,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
 
   const openNewModal = () => {
     setName('');
-    setType(filter === 'ALL' ? 'MANICURE' : filter);
+    setSelectedSpecialties([filter === 'ALL' ? 'MANICURE' : filter]);
     setPhone('');
     setEmail('');
     setDocument('');
@@ -169,6 +163,16 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
     setBio('');
     setFormError(null);
     setDialogOpen(true);
+  };
+
+  const toggleNewSpecialty = (spec: ProfessionalType) => {
+    setSelectedSpecialties((prev) => {
+      if (prev.includes(spec)) {
+        if (prev.length === 1) return prev; // Keep at least 1 specialty
+        return prev.filter((item) => item !== spec);
+      }
+      return [...prev, spec];
+    });
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -180,11 +184,17 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
       return;
     }
 
+    if (selectedSpecialties.length === 0) {
+      setFormError('Selecione ao menos uma especialidade.');
+      return;
+    }
+
     const pct = parseFloat(commissionPct);
     const rate = !isNaN(pct) && pct > 0 && pct <= 100 ? pct / 100 : 0.6;
 
     setSaving(true);
-    const res = await createProfessional(name.trim(), type, {
+    const res = await createProfessional(name.trim(), selectedSpecialties[0], {
+      specialties: selectedSpecialties,
       phone,
       email,
       document,
@@ -377,14 +387,17 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
                           <h2 className="text-lg font-semibold text-foreground truncate">
                             {prof.name}
                           </h2>
-                          <span
-                            className={cn(
-                              'text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
-                              getSpecialtyBadgeClass(prof.type)
-                            )}
-                          >
-                            {SPECIALTY_LABELS[prof.type]}
-                          </span>
+                          {getProfessionalSpecialties(prof).map((spec) => (
+                            <span
+                              key={spec}
+                              className={cn(
+                                'text-[11px] px-2.5 py-0.5 rounded-full font-medium border',
+                                getSpecialtyBadgeClass(spec)
+                              )}
+                            >
+                              {SPECIALTY_LABELS[spec]}
+                            </span>
+                          ))}
                           {!prof.active && (
                             <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-pending-bg text-pending-fg border border-pending-border font-medium">
                               Arquivada
@@ -622,14 +635,14 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-2 space-y-1.5">
-                <Label htmlFor="pName">Nome Completo</Label>
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="pName">Nome</Label>
                 <Input
                   id="pName"
                   name="pName"
                   autoComplete="off"
-                  placeholder="Ex: Thais Almeida…"
+                  placeholder="Ex: Iram…"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
@@ -637,22 +650,31 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="pType">Especialidade</Label>
-                <Select
-                  value={type}
-                  onValueChange={(val) => setType((val as ProfessionalType) || 'MANICURE')}
-                >
-                  <SelectTrigger id="pType" className="w-full">
-                    <SelectValue placeholder="Especialidade">
-                      {(val) => SPECIALTY_LABELS[val || 'MANICURE'] || 'Manicure'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="MANICURE">Manicure</SelectItem>
-                    <SelectItem value="HAIRDRESSER">Cabeleireira</SelectItem>
-                    <SelectItem value="DEPILATION">Depilação</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label>Especialidades (pode selecionar mais de uma)</Label>
+                <div className="flex flex-wrap gap-2">
+                  {(['MANICURE', 'HAIRDRESSER', 'DEPILATION'] as ProfessionalType[]).map(
+                    (spec) => {
+                      const active = selectedSpecialties.includes(spec);
+                      return (
+                        <button
+                          key={spec}
+                          type="button"
+                          onClick={() => toggleNewSpecialty(spec)}
+                          aria-pressed={active}
+                          className={cn(
+                            'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors',
+                            active
+                              ? getSpecialtyBadgeClass(spec)
+                              : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                          )}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {SPECIALTY_LABELS[spec]}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
               </div>
             </div>
 

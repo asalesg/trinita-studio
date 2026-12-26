@@ -179,6 +179,48 @@ export async function getAppointments(dateStr: string) {
   }
 }
 
+function normalizeDuration(minutes?: number | null): number {
+  const raw = typeof minutes === 'number' && !isNaN(minutes) ? minutes : 30;
+  const snapped = Math.round(raw / 15) * 15;
+  return Math.max(15, Math.min(480, snapped));
+}
+
+async function findIntervalConflict(
+  professionalId: string,
+  startDate: Date,
+  durationMinutes: number,
+  excludeId?: string
+) {
+  const newStart = startDate.getTime();
+  const newEnd = newStart + durationMinutes * 60_000;
+  const windowStart = new Date(newStart - 12 * 60 * 60_000);
+  const windowEnd = new Date(newEnd + 12 * 60 * 60_000);
+
+  const nearby = await db.appointment.findMany({
+    where: {
+      professionalId,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      date: {
+        gte: windowStart,
+        lte: windowEnd,
+      },
+    },
+  });
+
+  if (!Array.isArray(nearby)) return null;
+
+  for (const app of nearby) {
+    const appStart = app.date.getTime();
+    const appDuration = app.durationMinutes ?? 30;
+    const appEnd = appStart + appDuration * 60_000;
+    if (appStart < newEnd && appEnd > newStart) {
+      return app;
+    }
+  }
+
+  return null;
+}
+
 export async function createAppointment(formData: {
   dateIso: string;
   clientName: string;
@@ -186,6 +228,7 @@ export async function createAppointment(formData: {
   professionalId: string;
   serviceId: string;
   recurrence?: RecurrenceType;
+  durationMinutes?: number;
 }) {
   try {
     const session = await getSession();
@@ -197,7 +240,14 @@ export async function createAppointment(formData: {
       return { success: false, error: 'Clientes possuem apenas permissão de visualização (leitura) da agenda.' };
     }
 
-    const { dateIso, clientName, clientPhone, professionalId, serviceId, recurrence = 'NONE' } = formData;
+    const {
+      dateIso,
+      clientName,
+      clientPhone,
+      professionalId,
+      serviceId,
+      recurrence = 'NONE',
+    } = formData;
 
     if (!clientName.trim() || !clientPhone.trim()) {
       return { success: false, error: 'Nome e telefone do cliente são obrigatórios.' };
@@ -205,7 +255,7 @@ export async function createAppointment(formData: {
 
     const date = new Date(dateIso);
 
-    // Check for conflict on base date
+    // Check for exact start conflict on base date
     const conflict = await db.appointment.findFirst({
       where: {
         date,
@@ -225,10 +275,24 @@ export async function createAppointment(formData: {
       return { success: false, error: 'Serviço não encontrado.' };
     }
 
+    const durationMinutes = normalizeDuration(
+      formData.durationMinutes ?? service.durationMinutes ?? 30
+    );
+
+    // Check interval overlap with neighboring appointments
+    const overlap = await findIntervalConflict(professionalId, date, durationMinutes);
+    if (overlap) {
+      return {
+        success: false,
+        error: 'Este intervalo conflita com outro agendamento já marcado para esta profissional.',
+      };
+    }
+
     // Create the base appointment
     const appointment = await db.appointment.create({
       data: {
         date,
+        durationMinutes,
         clientName,
         clientPhone,
         professionalId,
@@ -258,21 +322,23 @@ export async function createAppointment(formData: {
 
       for (let i = 1; i <= recurrenceCount; i++) {
         const nextDate = new Date(date);
-        nextDate.setUTCDate(date.getUTCDate() + (intervalDays * i));
+        nextDate.setUTCDate(date.getUTCDate() + intervalDays * i);
 
-        // Check for conflicts on future date
         const futureConflict = await db.appointment.findFirst({
           where: {
             date: nextDate,
             professionalId,
           },
         });
+        const futureOverlap = futureConflict
+          ? futureConflict
+          : await findIntervalConflict(professionalId, nextDate, durationMinutes);
 
-        // Save recurrent appointment if no conflict
-        if (!futureConflict) {
+        if (!futureOverlap) {
           await db.appointment.create({
             data: {
               date: nextDate,
+              durationMinutes,
               clientName,
               clientPhone,
               professionalId,
@@ -292,6 +358,66 @@ export async function createAppointment(formData: {
   } catch (error) {
     console.error('Error creating appointment:', error);
     return { success: false, error: 'Erro interno ao realizar agendamento.' };
+  }
+}
+
+export async function updateAppointmentDuration(id: string, durationMinutes: number) {
+  try {
+    const session = await getSession();
+    if (!session || session.role === 'CUSTOMER') {
+      return { success: false, error: 'Não autorizado.' };
+    }
+
+    const existing = await db.appointment.findUnique({
+      where: { id },
+    });
+
+    if (!existing) {
+      return { success: false, error: 'Agendamento não encontrado.' };
+    }
+
+    if (
+      session.role === 'PROFESSIONAL' &&
+      existing.professionalId !== session.professionalId
+    ) {
+      return {
+        success: false,
+        error: 'Você só pode ajustar a duração dos seus próprios atendimentos.',
+      };
+    }
+
+    const safeDuration = normalizeDuration(durationMinutes);
+
+    const overlap = await findIntervalConflict(
+      existing.professionalId,
+      existing.date,
+      safeDuration,
+      existing.id
+    );
+
+    if (overlap) {
+      const conflictTime = new Intl.DateTimeFormat('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'America/Sao_Paulo',
+      }).format(overlap.date);
+      return {
+        success: false,
+        error: `Não é possível esticar: conflita com ${overlap.clientName} às ${conflictTime}.`,
+      };
+    }
+
+    const updated = await db.appointment.update({
+      where: { id },
+      data: { durationMinutes: safeDuration },
+    });
+
+    revalidatePath('/dashboard');
+    return { success: true, appointment: updated };
+  } catch (error) {
+    console.error('Error updating appointment duration:', error);
+    return { success: false, error: 'Erro ao atualizar a duração do agendamento.' };
   }
 }
 

@@ -25,6 +25,7 @@ import {
   getClients,
   createQuickClient,
   createAppointment,
+  updateAppointmentDuration,
   deleteAppointment,
   confirmAppointmentOccurrence,
   ClientOption,
@@ -40,8 +41,8 @@ import {
 import { UserSession } from '@/features/auth/actions';
 import {
   Plus,
+  Minus,
   Trash2,
-  Phone,
   User,
   Scissors,
   Clock,
@@ -57,12 +58,17 @@ import {
   buildAppointmentIso,
   formatCurrency,
   formatDateTime,
+  formatDuration,
+  formatEndTime,
   formatLongDate,
   formatPercent,
   formatShortDate,
   formatTimeSlot,
+  getProfessionalSpecialties,
   getSpecialtyBadgeClass,
+  minutesToSlot,
   PAYMENT_METHOD_LABELS,
+  slotToMinutes,
   SPECIALTY_LABELS,
   toDateInputValue,
 } from '@/lib/format';
@@ -80,13 +86,47 @@ interface AppointmentWithRelations extends Appointment {
   settledCommissionAmount?: number;
 }
 
-const TIME_SLOTS = [
-  '07:00', '07:30',
-  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-  '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-  '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30',
-  '20:00', '20:30', '21:00', '21:30', '22:00',
+interface ResizeState {
+  appId: string;
+  profId: string;
+  startY: number;
+  initialDuration: number;
+  previewDuration: number;
+  maxDuration: number;
+  slotHeight: number;
+}
+
+const BOARD_START_MINUTES = 7 * 60; // 07:00
+const BOARD_END_MINUTES = 22 * 60; // 22:00 (last slot starts at 22:00, ends 22:15)
+const SLOT_STEP_MINUTES = 15;
+const DESKTOP_ROW_PX = 24;
+
+// 61 slots: 07:00, 07:15, 07:30, 07:45 ... 22:00
+const TIME_SLOTS: string[] = (() => {
+  const slots: string[] = [];
+  for (let m = BOARD_START_MINUTES; m <= BOARD_END_MINUTES; m += SLOT_STEP_MINUTES) {
+    slots.push(minutesToSlot(m));
+  }
+  return slots;
+})();
+
+const DURATION_OPTIONS: number[] = [
+  15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 210, 240, 300, 360,
 ];
+
+const QUICK_DURATION_PRESETS = [30, 45, 60, 90, 120, 180];
+
+function snapDuration15(minutes?: number | null): number {
+  const raw = typeof minutes === 'number' && !isNaN(minutes) ? minutes : 30;
+  const snapped = Math.round(raw / 15) * 15;
+  return Math.max(15, Math.min(360, snapped));
+}
+
+function getSlotIndexFromDate(date: Date | string): number {
+  const mins = slotToMinutes(formatTimeSlot(date));
+  const idx = Math.round((mins - BOARD_START_MINUTES) / SLOT_STEP_MINUTES);
+  return Math.max(0, Math.min(TIME_SLOTS.length - 1, idx));
+}
 
 export default function ScheduleDashboard({
   session,
@@ -102,12 +142,17 @@ export default function ScheduleDashboard({
   } | null>(null);
 
   const [mobileProfFilter, setMobileProfFilter] = useState<string>('all');
+  const [mobileViewMode, setMobileViewMode] = useState<'all' | 'booked'>('all');
   const [specialtyFilter, setSpecialtyFilter] = useState<'ALL' | ProfessionalType>('ALL');
+
+  // Drag-to-resize state (desktop board)
+  const [resizing, setResizing] = useState<ResizeState | null>(null);
 
   // Booking Modal State
   const [isBookOpen, setIsBookOpen] = useState(false);
   const [bookingBusy, setBookingBusy] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<string>('09:00');
+  const [bookingDuration, setBookingDuration] = useState<number>(30);
   const [selectedProfId, setSelectedProfId] = useState<string>('');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
   const [recurrence, setRecurrence] = useState<RecurrenceType>('NONE');
@@ -134,17 +179,30 @@ export default function ScheduleDashboard({
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
   const isReadOnly = session.role === 'CUSTOMER';
-  const activeServices = initialServices.filter((s) => s.active !== false);
+  const activeServices = useMemo(
+    () => initialServices.filter((s) => s.active !== false),
+    [initialServices]
+  );
 
-  const roleProfessionals = initialProfessionals.filter((p) => {
-    if (session.role === 'PROFESSIONAL') {
-      return p.id === session.professionalId;
-    }
-    return true;
-  });
+  const roleProfessionals = useMemo(
+    () =>
+      initialProfessionals.filter((p) => {
+        if (session.role === 'PROFESSIONAL') {
+          return p.id === session.professionalId;
+        }
+        return true;
+      }),
+    [initialProfessionals, session.role, session.professionalId]
+  );
 
-  const displayedProfessionals = roleProfessionals.filter((p) =>
-    specialtyFilter === 'ALL' ? true : p.type === specialtyFilter
+  const displayedProfessionals = useMemo(
+    () =>
+      roleProfessionals.filter((p) =>
+        specialtyFilter === 'ALL'
+          ? true
+          : getProfessionalSpecialties(p).includes(specialtyFilter)
+      ),
+    [roleProfessionals, specialtyFilter]
   );
 
   const loadAppointmentsData = useCallback(async (date: Date) => {
@@ -167,25 +225,181 @@ export default function ScheduleDashboard({
     });
   };
 
-  const getAppointmentForSlot = (slot: string, profId: string) => {
-    return appointments.find(
-      (app) => formatTimeSlot(app.date) === slot && app.professionalId === profId
-    );
-  };
+  const getEffectiveDuration = useCallback(
+    (app: AppointmentWithRelations) => {
+      if (resizing && resizing.appId === app.id) {
+        return resizing.previewDuration;
+      }
+      return snapDuration15(app.durationMinutes ?? 30);
+    },
+    [resizing]
+  );
 
-  const pickDefaultServiceForProf = (profId: string) => {
-    const prof = roleProfessionals.find((p) => p.id === profId);
-    if (prof) {
-      const matching = activeServices.find((s) => s.category === prof.type);
-      return matching ? matching.id : '';
+  // Compute grid layout per professional (start slots + covered slots + max drag limit)
+  const scheduleGridMap = useMemo(() => {
+    const starts = new Map<string, { app: AppointmentWithRelations; spanSlots: number; maxMinutes: number }>();
+    const covered = new Set<string>();
+
+    for (const prof of displayedProfessionals) {
+      const profApps = appointments
+        .filter((a) => a.professionalId === prof.id)
+        .map((app) => ({
+          app,
+          startIdx: getSlotIndexFromDate(app.date),
+        }))
+        .sort((a, b) => a.startIdx - b.startIdx);
+
+      for (let i = 0; i < profApps.length; i++) {
+        const { app, startIdx } = profApps[i];
+        const nextStartIdx = i + 1 < profApps.length ? profApps[i + 1].startIdx : TIME_SLOTS.length;
+        const maxSlotsUntilNext = Math.max(1, nextStartIdx - startIdx);
+        const maxMinutes = Math.min(360, maxSlotsUntilNext * SLOT_STEP_MINUTES);
+
+        const duration = getEffectiveDuration(app);
+        const desiredSlots = Math.max(1, Math.round(duration / SLOT_STEP_MINUTES));
+        const spanSlots = Math.min(desiredSlots, maxSlotsUntilNext);
+
+        starts.set(`${prof.id}:${startIdx}`, { app, spanSlots, maxMinutes });
+        for (let offset = 1; offset < spanSlots; offset++) {
+          covered.add(`${prof.id}:${startIdx + offset}`);
+        }
+      }
     }
-    return activeServices[0]?.id || '';
+
+    return { starts, covered };
+  }, [appointments, displayedProfessionals, getEffectiveDuration]);
+
+  // Persist resized duration on pointer release
+  const commitDurationChange = useCallback(
+    async (appId: string, newDuration: number, previousDuration: number) => {
+      if (newDuration === previousDuration) return;
+
+      // Optimistic UI update
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === appId ? { ...a, durationMinutes: newDuration } : a))
+      );
+
+      const res = await updateAppointmentDuration(appId, newDuration);
+      if (res.success) {
+        const target = appointments.find((a) => a.id === appId);
+        const startSlot = target ? formatTimeSlot(target.date) : '';
+        const endSlot = target ? formatEndTime(target.date, newDuration) : '';
+        setActionFeedback({
+          type: 'success',
+          message: target
+            ? `Duração de ${target.clientName} atualizada para ${formatDuration(newDuration)} (${startSlot} – ${endSlot}).`
+            : `Duração atualizada para ${formatDuration(newDuration)}.`,
+        });
+      } else {
+        // Revert optimistic update
+        setAppointments((prev) =>
+          prev.map((a) => (a.id === appId ? { ...a, durationMinutes: previousDuration } : a))
+        );
+        setActionFeedback({
+          type: 'error',
+          message: res.error || 'Não foi possível ajustar a duração do agendamento.',
+        });
+      }
+    },
+    [appointments]
+  );
+
+  // Global pointer listeners while stretching an appointment on the desktop board
+  useEffect(() => {
+    if (!resizing) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const deltaY = e.clientY - resizing.startY;
+      const deltaSlots = Math.round(deltaY / resizing.slotHeight);
+      const nextDuration = Math.max(
+        15,
+        Math.min(resizing.maxDuration, resizing.initialDuration + deltaSlots * SLOT_STEP_MINUTES)
+      );
+      setResizing((prev) =>
+        prev && prev.previewDuration !== nextDuration
+          ? { ...prev, previewDuration: nextDuration }
+          : prev
+      );
+    };
+
+    const handlePointerUp = () => {
+      const finalState = resizing;
+      setResizing(null);
+      if (finalState.previewDuration !== finalState.initialDuration) {
+        void commitDurationChange(
+          finalState.appId,
+          finalState.previewDuration,
+          finalState.initialDuration
+        );
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [resizing, commitDurationChange]);
+
+  const startResize = (
+    e: React.PointerEvent<HTMLDivElement>,
+    app: AppointmentWithRelations,
+    maxMinutes: number
+  ) => {
+    if (isReadOnly) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const initialDuration = snapDuration15(app.durationMinutes ?? 30);
+    setResizing({
+      appId: app.id,
+      profId: app.professionalId,
+      startY: e.clientY,
+      initialDuration,
+      previewDuration: initialDuration,
+      maxDuration: Math.max(initialDuration, maxMinutes),
+      slotHeight: DESKTOP_ROW_PX,
+    });
   };
 
-  const selectedBookingProf = roleProfessionals.find((p) => p.id === selectedProfId);
-  const availableServicesForBooking = selectedBookingProf
-    ? activeServices.filter((s) => s.category === selectedBookingProf.type)
-    : activeServices;
+  const pickDefaultServiceForProf = useCallback(
+    (profId: string) => {
+      const prof = roleProfessionals.find((p) => p.id === profId);
+      if (prof) {
+        const specs = getProfessionalSpecialties(prof);
+        const matching = activeServices.find((s) => specs.includes(s.category));
+        return matching || null;
+      }
+      return activeServices[0] || null;
+    },
+    [roleProfessionals, activeServices]
+  );
+
+  const selectedBookingProf = useMemo(
+    () => roleProfessionals.find((p) => p.id === selectedProfId),
+    [roleProfessionals, selectedProfId]
+  );
+
+  const selectedBookingProfSpecialties = useMemo(
+    () => (selectedBookingProf ? getProfessionalSpecialties(selectedBookingProf) : []),
+    [selectedBookingProf]
+  );
+
+  const availableServicesForBooking = useMemo(
+    () =>
+      selectedBookingProf
+        ? activeServices.filter((s) => selectedBookingProfSpecialties.includes(s.category))
+        : activeServices,
+    [selectedBookingProf, selectedBookingProfSpecialties, activeServices]
+  );
+
+  const bookingEndTime = useMemo(
+    () => minutesToSlot(slotToMinutes(selectedSlot) + bookingDuration),
+    [selectedSlot, bookingDuration]
+  );
 
   const loadClientsList = useCallback(async () => {
     if (isReadOnly) return;
@@ -197,9 +411,11 @@ export default function ScheduleDashboard({
 
   const openBookingModal = (slot: string, profId: string) => {
     const targetProfId = profId || displayedProfessionals[0]?.id || '';
+    const defaultService = pickDefaultServiceForProf(targetProfId);
     setSelectedSlot(slot);
     setSelectedProfId(targetProfId);
-    setSelectedServiceId(pickDefaultServiceForProf(targetProfId));
+    setSelectedServiceId(defaultService?.id || '');
+    setBookingDuration(snapDuration15(defaultService?.durationMinutes ?? 30));
     setRecurrence('NONE');
     setClientName('');
     setClientPhone('');
@@ -284,16 +500,6 @@ export default function ScheduleDashboard({
     setIsDetailsOpen(true);
   };
 
-  const handleCellClick = (slot: string, profId: string) => {
-    if (isReadOnly) return;
-    const existing = getAppointmentForSlot(slot, profId);
-    if (existing) {
-      openDetailsModal(existing);
-      return;
-    }
-    openBookingModal(slot, profId);
-  };
-
   const handleCreateAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -320,6 +526,7 @@ export default function ScheduleDashboard({
 
     const result = await createAppointment({
       dateIso,
+      durationMinutes: bookingDuration,
       clientName: clientName.trim(),
       clientPhone: clientPhone.trim(),
       professionalId: selectedProfId,
@@ -333,11 +540,35 @@ export default function ScheduleDashboard({
       setIsBookOpen(false);
       setActionFeedback({
         type: 'success',
-        message: `Agendamento de ${clientName.trim()} confirmado para as ${selectedSlot}.`,
+        message: `Agendamento de ${clientName.trim()} confirmado das ${selectedSlot} às ${bookingEndTime} (${formatDuration(bookingDuration)}).`,
       });
       loadAppointmentsData(selectedDate);
     } else {
       setFormError(result.error || 'Não foi possível salvar o agendamento.');
+    }
+  };
+
+  const handleDetailsDurationUpdate = async (newDuration: number) => {
+    if (!selectedApp) return;
+    const clamped = Math.max(15, Math.min(360, Math.round(newDuration / 15) * 15));
+    if (clamped === snapDuration15(selectedApp.durationMinutes ?? 30)) return;
+
+    setDetailsBusy(true);
+    setDetailsError(null);
+    const res = await updateAppointmentDuration(selectedApp.id, clamped);
+    setDetailsBusy(false);
+
+    if (res.success) {
+      setSelectedApp((prev) => (prev ? { ...prev, durationMinutes: clamped } : prev));
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === selectedApp.id ? { ...a, durationMinutes: clamped } : a))
+      );
+      setActionFeedback({
+        type: 'success',
+        message: `Duração ajustada para ${formatDuration(clamped)} (término às ${formatEndTime(selectedApp.date, clamped)}).`,
+      });
+    } else {
+      setDetailsError(res.error || 'Não foi possível atualizar a duração.');
     }
   };
 
@@ -381,14 +612,80 @@ export default function ScheduleDashboard({
     }
   };
 
-  const visibleProfIds = new Set(displayedProfessionals.map((p) => p.id));
-  const visibleAppointments = appointments.filter((a) => visibleProfIds.has(a.professionalId));
+  const visibleProfIds = useMemo(
+    () => new Set(displayedProfessionals.map((p) => p.id)),
+    [displayedProfessionals]
+  );
+  const visibleAppointments = useMemo(
+    () => appointments.filter((a) => visibleProfIds.has(a.professionalId)),
+    [appointments, visibleProfIds]
+  );
   const confirmedCount = visibleAppointments.filter((a) => a.status === 'CONFIRMED').length;
   const pendingCount = visibleAppointments.length - confirmedCount;
 
-  const mobileAppointments = visibleAppointments
-    .filter((a) => mobileProfFilter === 'all' || a.professionalId === mobileProfFilter)
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const mobileFilteredProfessionals = useMemo(
+    () =>
+      mobileProfFilter === 'all'
+        ? displayedProfessionals
+        : displayedProfessionals.filter((p) => p.id === mobileProfFilter),
+    [displayedProfessionals, mobileProfFilter]
+  );
+
+  const mobileAppointments = useMemo(
+    () =>
+      visibleAppointments
+        .filter((a) => mobileProfFilter === 'all' || a.professionalId === mobileProfFilter)
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
+    [visibleAppointments, mobileProfFilter]
+  );
+
+  // Full mobile chronological timeline (shows all 30-min slots + any :15/:45 slot with a booking)
+  const mobileTimeline = useMemo(() => {
+    const slotSet = new Set<number>();
+    for (let m = BOARD_START_MINUTES; m <= BOARD_END_MINUTES; m += 30) {
+      slotSet.add(m);
+    }
+    for (const app of mobileAppointments) {
+      const startMins = slotToMinutes(formatTimeSlot(app.date));
+      slotSet.add(startMins);
+    }
+    const sortedMins = Array.from(slotSet).sort((a, b) => a - b);
+
+    const isSingleProf = mobileFilteredProfessionals.length === 1;
+
+    return sortedMins
+      .map((slotMins) => {
+        const slot = minutesToSlot(slotMins);
+        const startingApps = mobileAppointments.filter(
+          (app) => slotToMinutes(formatTimeSlot(app.date)) === slotMins
+        );
+
+        // Determine which professionals are occupied during this slot
+        const busyProfIds = new Set<string>();
+        for (const app of mobileAppointments) {
+          const appStart = slotToMinutes(formatTimeSlot(app.date));
+          const appEnd = appStart + snapDuration15(app.durationMinutes ?? 30);
+          if (slotMins >= appStart && slotMins < appEnd) {
+            busyProfIds.add(app.professionalId);
+          }
+        }
+
+        // For a single professional view, skip intermediate slots that are already covered by an ongoing card above
+        const isCoveredSingleProf =
+          isSingleProf && startingApps.length === 0 && busyProfIds.size > 0;
+
+        const freeProfs = mobileFilteredProfessionals.filter((p) => !busyProfIds.has(p.id));
+
+        return {
+          slot,
+          slotMins,
+          startingApps,
+          freeProfs,
+          isCoveredSingleProf,
+        };
+      })
+      .filter((entry) => !entry.isCoveredSingleProf);
+  }, [mobileAppointments, mobileFilteredProfessionals]);
 
   const getAppointmentStyle = (app: AppointmentWithRelations) => {
     if (isReadOnly) {
@@ -397,7 +694,11 @@ export default function ScheduleDashboard({
     if (app.status === 'CONFIRMED') {
       return 'bg-confirmed-bg border-confirmed-border text-confirmed-fg shadow-2xs';
     }
-    return cn(getSpecialtyBadgeClass(app.professional.type), 'shadow-2xs');
+    const cardType =
+      specialtyFilter !== 'ALL' && getProfessionalSpecialties(app.professional).includes(specialtyFilter)
+        ? specialtyFilter
+        : app.service?.category || app.professional.type;
+    return cn(getSpecialtyBadgeClass(cardType), 'shadow-2xs');
   };
 
   const getAreaHeadClass = (type: ProfessionalType) => {
@@ -418,32 +719,41 @@ export default function ScheduleDashboard({
     return 'hover:bg-hair-head';
   };
 
+  const getColumnAreaType = useCallback(
+    (prof: Professional): ProfessionalType =>
+      specialtyFilter !== 'ALL' ? specialtyFilter : prof.type,
+    [specialtyFilter]
+  );
+
   const areaGroups = useMemo(() => {
     const groups: { type: ProfessionalType; label: string; count: number }[] = [];
-    const pluralLabels: Record<ProfessionalType, string> = {
+    const areaLabels: Record<ProfessionalType, string> = {
       MANICURE: 'Manicure',
       HAIRDRESSER: 'Cabeleireira',
       DEPILATION: 'Depilação',
     };
     displayedProfessionals.forEach((prof) => {
+      const colType = getColumnAreaType(prof);
       const last = groups[groups.length - 1];
-      if (last && last.type === prof.type) {
+      if (last && last.type === colType) {
         last.count += 1;
       } else {
         groups.push({
-          type: prof.type,
-          label: pluralLabels[prof.type],
+          type: colType,
+          label: areaLabels[colType],
           count: 1,
         });
       }
     });
     return groups;
-  }, [displayedProfessionals]);
+  }, [displayedProfessionals, getColumnAreaType]);
 
   const isLastInAreaGroup = (index: number) => {
     const current = displayedProfessionals[index];
     const next = displayedProfessionals[index + 1];
-    return Boolean(next && current && next.type !== current.type);
+    return Boolean(
+      next && current && getColumnAreaType(next) !== getColumnAreaType(current)
+    );
   };
 
   return (
@@ -519,7 +829,7 @@ export default function ScheduleDashboard({
           <button
             type="button"
             onClick={() => setActionFeedback(null)}
-            className="text-xs font-semibold underline underline-offset-4 hover:opacity-80"
+            className="text-xs font-semibold underline underline-offset-4 hover:opacity-80 shrink-0"
           >
             Fechar
           </button>
@@ -594,7 +904,7 @@ export default function ScheduleDashboard({
             <p className="text-xs text-muted-foreground leading-relaxed pt-3 border-t border-border">
               {isReadOnly
                 ? 'Modo visitante: dados pessoais e telefones das clientes permanecem ocultos por privacidade.'
-                : 'Clique em um horário livre para agendar ou em um atendimento para confirmar.'}
+                : 'Clique em um horário livre para agendar ou arraste a borda inferior de um agendamento para esticar de 15 em 15 min.'}
             </p>
           </div>
         </aside>
@@ -640,7 +950,42 @@ export default function ScheduleDashboard({
           )}
 
           {/* MOBILE VIEW */}
-          <div className="md:hidden space-y-4">
+          <div className="md:hidden space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Modo de visualização no celular"
+                className="inline-flex rounded-full border border-border bg-card p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMobileViewMode('all')}
+                  aria-pressed={mobileViewMode === 'all'}
+                  className={cn(
+                    'px-3 py-1.5 rounded-full font-medium transition-colors',
+                    mobileViewMode === 'all'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Todos os horários
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileViewMode('booked')}
+                  aria-pressed={mobileViewMode === 'booked'}
+                  className={cn(
+                    'px-3 py-1.5 rounded-full font-medium transition-colors',
+                    mobileViewMode === 'booked'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Só marcados ({mobileAppointments.length})
+                </button>
+              </div>
+            </div>
+
             {displayedProfessionals.length > 1 && (
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 <button
@@ -679,86 +1024,241 @@ export default function ScheduleDashboard({
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   Carregando horários…
                 </div>
-              ) : mobileAppointments.length === 0 ? (
-                <div className="text-center py-14 px-6 space-y-3">
-                  <p className="text-sm text-muted-foreground">
-                    Nenhum atendimento marcado para {formatShortDate(selectedDate)}.
-                  </p>
-                  {!isReadOnly && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openBookingModal('09:00', displayedProfessionals[0]?.id || '')}
-                      className="rounded-full"
-                    >
-                      <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                      Agendar horário
-                    </Button>
-                  )}
-                </div>
+              ) : mobileViewMode === 'booked' ? (
+                mobileAppointments.length === 0 ? (
+                  <div className="text-center py-14 px-6 space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      Nenhum atendimento marcado para {formatShortDate(selectedDate)}.
+                    </p>
+                    {!isReadOnly && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          openBookingModal(
+                            '09:00',
+                            mobileProfFilter !== 'all'
+                              ? mobileProfFilter
+                              : displayedProfessionals[0]?.id || ''
+                          )
+                        }
+                        className="rounded-full"
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        Agendar horário
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  mobileAppointments.map((app) => {
+                    const dur = snapDuration15(app.durationMinutes ?? 30);
+                    const startLabel = formatTimeSlot(app.date);
+                    const endLabel = formatEndTime(app.date, dur);
+                    return isReadOnly ? (
+                      <div key={app.id} className="p-3.5 flex items-start gap-3">
+                        <div className="w-14 shrink-0 pt-0.5 text-center">
+                          <div className="text-sm font-semibold tabular-nums text-foreground">
+                            {startLabel}
+                          </div>
+                          <div className="text-[10px] tabular-nums text-muted-foreground">
+                            até {endLabel}
+                          </div>
+                        </div>
+                        <div
+                          className={cn(
+                            'flex-1 min-w-0 rounded-xl border p-3',
+                            getAppointmentStyle(app)
+                          )}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-semibold">
+                            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>Horário Reservado</span>
+                          </div>
+                          <div className="text-xs opacity-85 truncate mt-0.5">
+                            {app.professional.name.split(' ')[0]} · {formatDuration(dur)}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() => openDetailsModal(app)}
+                        className="w-full text-left p-3.5 flex items-start gap-3 hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <div className="w-14 shrink-0 pt-0.5 text-center">
+                          <div className="text-sm font-semibold tabular-nums text-foreground">
+                            {startLabel}
+                          </div>
+                          <div className="text-[10px] tabular-nums text-muted-foreground">
+                            até {endLabel}
+                          </div>
+                        </div>
+                        <div
+                          className={cn(
+                            'flex-1 min-w-0 rounded-xl border p-3',
+                            getAppointmentStyle(app)
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-sm truncate">{app.clientName}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[11px] font-medium tabular-nums opacity-85">
+                                {formatDuration(dur)}
+                              </span>
+                              {app.status === 'CONFIRMED' && (
+                                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-xs opacity-90 truncate mt-0.5">
+                            {app.service.name} · {app.professional.name.split(' ')[0]}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )
               ) : (
-                mobileAppointments.map((app) =>
-                  isReadOnly ? (
-                    <div key={app.id} className="p-4 flex items-center gap-4">
-                      <div className="w-14 shrink-0 text-center">
-                        <span className="text-sm font-semibold tabular-nums text-foreground">
-                          {formatTimeSlot(app.date)}
+                // Full chronological timeline (free + occupied slots)
+                mobileTimeline.map(({ slot, startingApps, freeProfs }) => {
+                  const defaultFreeProfId =
+                    mobileProfFilter !== 'all'
+                      ? mobileProfFilter
+                      : freeProfs[0]?.id || displayedProfessionals[0]?.id || '';
+
+                  if (startingApps.length === 0) {
+                    // Free slot row
+                    return isReadOnly ? (
+                      <div
+                        key={slot}
+                        className="px-3.5 py-2 flex items-center justify-between gap-3 bg-card"
+                      >
+                        <span className="w-12 text-xs font-medium tabular-nums text-muted-foreground">
+                          {slot}
+                        </span>
+                        <span className="flex-1 text-xs text-confirmed-fg/80 font-medium">
+                          {freeProfs.length > 0
+                            ? mobileFilteredProfessionals.length > 1
+                              ? `Disponível (${freeProfs.length})`
+                              : 'Horário livre'
+                            : 'Ocupado'}
                         </span>
                       </div>
-                      <div
-                        className={cn(
-                          'flex-1 min-w-0 rounded-xl border p-3',
-                          getAppointmentStyle(app)
-                        )}
+                    ) : (
+                      <button
+                        key={slot}
+                        type="button"
+                        onClick={() => openBookingModal(slot, defaultFreeProfId)}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-secondary/45 active:bg-secondary/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold">
-                          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>Horário Reservado</span>
-                        </div>
-                        <div className="text-xs opacity-85 truncate mt-0.5">
-                          {app.professional.name.split(' ')[0]} ·{' '}
-                          {SPECIALTY_LABELS[app.professional.type]}
-                        </div>
+                        <span className="w-12 text-xs font-semibold tabular-nums text-muted-foreground">
+                          {slot}
+                        </span>
+                        <span className="flex-1 text-xs text-muted-foreground/85">
+                          {freeProfs.length > 0
+                            ? mobileFilteredProfessionals.length > 1
+                              ? `Livre (${freeProfs.length} ${freeProfs.length === 1 ? 'profissional' : 'profissionais'})`
+                              : 'Horário livre'
+                            : 'Todas ocupadas neste horário'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary shrink-0">
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Agendar
+                        </span>
+                      </button>
+                    );
+                  }
+
+                  // Slot with one or more starting appointments
+                  return (
+                    <div key={slot} className="p-3 bg-secondary/20 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold tabular-nums text-foreground">
+                          {slot}
+                        </span>
+                        {!isReadOnly && freeProfs.length > 0 && mobileFilteredProfessionals.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => openBookingModal(slot, freeProfs[0].id)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline underline-offset-4"
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            Encaixar ({freeProfs.length} {freeProfs.length === 1 ? 'livre' : 'livres'})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        {startingApps.map((app) => {
+                          const dur = snapDuration15(app.durationMinutes ?? 30);
+                          const endLabel = formatEndTime(app.date, dur);
+                          return isReadOnly ? (
+                            <div
+                              key={app.id}
+                              className={cn(
+                                'rounded-xl border p-3',
+                                getAppointmentStyle(app)
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  Horário Reservado
+                                </span>
+                                <span className="tabular-nums opacity-85">
+                                  {slot} – {endLabel}
+                                </span>
+                              </div>
+                              <div className="text-xs opacity-85 truncate mt-0.5">
+                                {app.professional.name} · {formatDuration(dur)}
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              key={app.id}
+                              type="button"
+                              onClick={() => openDetailsModal(app)}
+                              className={cn(
+                                'w-full text-left rounded-xl border p-3 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                getAppointmentStyle(app)
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-sm truncate">
+                                  {app.clientName}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[11px] font-semibold tabular-nums">
+                                    {slot}–{endLabel}
+                                  </span>
+                                  {app.status === 'CONFIRMED' && (
+                                    <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-xs opacity-90 truncate mt-0.5">
+                                {app.service.name} · {app.professional.name} · {formatDuration(dur)}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                  ) : (
-                    <button
-                      key={app.id}
-                      type="button"
-                      onClick={() => openDetailsModal(app)}
-                      className="w-full text-left p-4 flex items-center gap-4 hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    >
-                      <div className="w-14 shrink-0 text-center">
-                        <span className="text-sm font-semibold tabular-nums text-foreground">
-                          {formatTimeSlot(app.date)}
-                        </span>
-                      </div>
-                      <div
-                        className={cn(
-                          'flex-1 min-w-0 rounded-xl border p-3',
-                          getAppointmentStyle(app)
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-sm truncate">{app.clientName}</span>
-                          {app.status === 'CONFIRMED' && (
-                            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          )}
-                        </div>
-                        <div className="text-xs opacity-90 truncate mt-0.5">
-                          {app.service.name} · {app.professional.name.split(' ')[0]}
-                        </div>
-                      </div>
-                    </button>
-                  )
-                )
+                  );
+                })
               )}
             </div>
           </div>
 
-          {/* DESKTOP VIEW */}
-          <div className="hidden md:block rounded-2xl border border-border bg-card overflow-hidden">
+          {/* DESKTOP VIEW (15-min grid with rowSpan & drag-to-stretch) */}
+          <div
+            className={cn(
+              'hidden md:block rounded-2xl border border-border bg-card overflow-hidden',
+              resizing && 'select-none cursor-ns-resize'
+            )}
+          >
             {loading ? (
               <div className="flex items-center justify-center h-[520px] text-sm text-muted-foreground gap-2.5">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" />
@@ -786,7 +1286,7 @@ export default function ScheduleDashboard({
                     ))}
                   </colgroup>
 
-                  <thead className="sticky top-0 z-10 shadow-2xs">
+                  <thead className="sticky top-0 z-20 shadow-2xs">
                     {/* Row 1: Grouped Area Banner */}
                     <tr className="border-b border-border/80">
                       <th
@@ -818,28 +1318,37 @@ export default function ScheduleDashboard({
                     <tr className="border-b border-border">
                       <th
                         scope="col"
-                        className="bg-secondary/95 text-center font-semibold text-xs text-muted-foreground border-r border-border py-2.5 px-1"
+                        className="bg-secondary/95 text-center font-semibold text-xs text-muted-foreground border-r border-border py-2 px-1"
                       >
                         Hora
                       </th>
                       {displayedProfessionals.map((prof, idx) => {
                         const areaDivider = isLastInAreaGroup(idx);
+                        const colType = getColumnAreaType(prof);
+                        const allSpecs = getProfessionalSpecialties(prof);
+                        const extraSpecs = allSpecs.filter((s) => s !== colType);
+
                         return (
                           <th
                             key={prof.id}
                             scope="col"
                             className={cn(
-                              'text-center py-2.5 px-2 border-r last:border-r-0 border-border/75',
-                              getAreaHeadClass(prof.type),
+                              'text-center py-2 px-1.5 border-r last:border-r-0 border-border/75',
+                              getAreaHeadClass(colType),
                               areaDivider && 'border-r-2 border-r-border'
                             )}
                           >
                             <div
                               className="text-xs sm:text-sm font-semibold text-foreground truncate"
-                              title={prof.name}
+                              title={`${prof.name} (${allSpecs.map((s) => SPECIALTY_LABELS[s]).join(' · ')})`}
                             >
                               {prof.name}
                             </div>
+                            {extraSpecs.length > 0 && (
+                              <div className="text-[10px] font-medium text-muted-foreground truncate mt-0.5">
+                                + {extraSpecs.map((s) => SPECIALTY_LABELS[s]).join(', ')}
+                              </div>
+                            )}
                           </th>
                         );
                       })}
@@ -847,103 +1356,174 @@ export default function ScheduleDashboard({
                   </thead>
 
                   <tbody>
-                    {TIME_SLOTS.map((slot) => {
-                      const rowHasBooking = displayedProfessionals.some((prof) =>
-                        Boolean(getAppointmentForSlot(slot, prof.id))
-                      );
+                    {TIME_SLOTS.map((slot, slotIdx) => {
+                      const isHour = slot.endsWith(':00');
+                      const isHalfHour = slot.endsWith(':30');
 
                       return (
-                        <tr key={slot} className="border-b last:border-b-0 border-border/55">
+                        <tr
+                          key={slot}
+                          className={cn(
+                            'h-6',
+                            isHour
+                              ? 'border-t border-border/80'
+                              : isHalfHour
+                                ? 'border-t border-border/45'
+                                : 'border-t border-dashed border-border/30'
+                          )}
+                        >
                           <td
                             className={cn(
-                              'bg-card text-center font-medium text-[11px] tabular-nums text-muted-foreground border-r border-border px-1 select-none align-middle',
-                              rowHasBooking ? 'py-2' : 'py-0.5'
+                              'bg-card text-center tabular-nums border-r border-border px-1 select-none align-middle leading-none',
+                              isHour
+                                ? 'text-[11px] font-semibold text-foreground/80'
+                                : isHalfHour
+                                  ? 'text-[10px] font-medium text-muted-foreground'
+                                  : 'text-[9px] text-muted-foreground/55'
                             )}
                           >
-                            {slot}
+                            {isHour || isHalfHour ? slot : `:${slot.slice(3)}`}
                           </td>
+
                           {displayedProfessionals.map((prof, idx) => {
-                            const appointment = getAppointmentForSlot(slot, prof.id);
+                            const cellKey = `${prof.id}:${slotIdx}`;
+                            if (scheduleGridMap.covered.has(cellKey)) {
+                              return null;
+                            }
+
+                            const startEntry = scheduleGridMap.starts.get(cellKey);
+                            const colType = getColumnAreaType(prof);
                             const areaDivider = isLastInAreaGroup(idx);
 
+                            if (startEntry) {
+                              const { app, spanSlots, maxMinutes } = startEntry;
+                              const effectiveDuration = getEffectiveDuration(app);
+                              const endLabel = formatEndTime(app.date, effectiveDuration);
+                              const isResizingThis = resizing?.appId === app.id;
+                              const isCompactCard = spanSlots === 1;
+                              const minHeightPx = spanSlots * DESKTOP_ROW_PX - 4;
+
+                              return (
+                                <td
+                                  key={prof.id}
+                                  rowSpan={spanSlots}
+                                  className={cn(
+                                    'border-r last:border-r-0 border-border/55 p-0.5 align-top',
+                                    getAreaCellClass(colType),
+                                    areaDivider && 'border-r-2 border-r-border'
+                                  )}
+                                >
+                                  {isReadOnly ? (
+                                    <div
+                                      style={{ minHeight: `${minHeightPx}px` }}
+                                      className={cn(
+                                        'h-full w-full text-left px-2 py-1 rounded-lg border select-none min-w-0 flex flex-col justify-between',
+                                        getAppointmentStyle(app)
+                                      )}
+                                    >
+                                      <div className="flex items-center justify-between gap-1 text-[11px] font-semibold min-w-0">
+                                        <span className="inline-flex items-center gap-1 truncate">
+                                          <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                          <span className="truncate">Ocupado</span>
+                                        </span>
+                                        <span className="text-[10px] tabular-nums opacity-80 shrink-0">
+                                          {slot}–{endLabel}
+                                        </span>
+                                      </div>
+                                      {!isCompactCard && (
+                                        <div className="text-[10px] opacity-75 truncate">
+                                          Indisponível · {formatDuration(effectiveDuration)}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div
+                                      style={{ minHeight: `${minHeightPx}px` }}
+                                      className={cn(
+                                        'h-full w-full rounded-lg border min-w-0 flex flex-col overflow-hidden transition-shadow',
+                                        getAppointmentStyle(app),
+                                        isResizingThis && 'ring-2 ring-primary shadow-md z-10'
+                                      )}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => openDetailsModal(app)}
+                                        title={`${app.clientName} — ${app.service.name} (${slot} às ${endLabel}, ${formatDuration(effectiveDuration)})`}
+                                        className={cn(
+                                          'flex-1 w-full text-left px-2 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring min-w-0 flex flex-col justify-start',
+                                          isCompactCard ? 'py-0.5' : 'pt-1.5 pb-0.5'
+                                        )}
+                                      >
+                                        <div className="flex items-center justify-between gap-1 min-w-0">
+                                          <span className="font-semibold text-xs truncate leading-tight">
+                                            {app.clientName}
+                                          </span>
+                                          {app.status === 'CONFIRMED' && (
+                                            <Check
+                                              className="h-3.5 w-3.5 shrink-0"
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                        </div>
+                                        {!isCompactCard && (
+                                          <>
+                                            <div className="text-[11px] opacity-90 truncate mt-0.5 flex items-center gap-1 min-w-0 leading-tight">
+                                              <Scissors
+                                                className="h-2.5 w-2.5 shrink-0 opacity-75"
+                                                aria-hidden="true"
+                                              />
+                                              <span className="truncate">{app.service.name}</span>
+                                            </div>
+                                            <div className="text-[10px] font-medium tabular-nums opacity-80 mt-0.5 truncate">
+                                              {slot}–{endLabel} ({formatDuration(effectiveDuration)})
+                                            </div>
+                                          </>
+                                        )}
+                                      </button>
+
+                                      {/* Bottom drag-to-stretch handle (15-min increments) */}
+                                      <div
+                                        role="separator"
+                                        aria-orientation="horizontal"
+                                        aria-label={`Arrastar para ajustar duração de ${app.clientName} (atual: ${formatDuration(effectiveDuration)})`}
+                                        title="Arraste para esticar ou diminuir o horário (15 em 15 min)"
+                                        onPointerDown={(e) => startResize(e, app, maxMinutes)}
+                                        className="h-2.5 w-full shrink-0 cursor-ns-resize touch-none flex items-center justify-center group/handle hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
+                                      >
+                                        <span className="w-7 h-0.5 rounded-full bg-current opacity-35 group-hover/handle:opacity-80 transition-opacity" />
+                                      </div>
+                                    </div>
+                                  )}
+                                </td>
+                              );
+                            }
+
+                            // Empty 15-min slot cell
                             return (
                               <td
                                 key={prof.id}
                                 className={cn(
-                                  'border-r last:border-r-0 border-border/55 align-middle',
-                                  rowHasBooking ? 'p-1' : 'px-1 py-0.5',
-                                  getAreaCellClass(prof.type),
+                                  'border-r last:border-r-0 border-border/55 px-0.5 py-0 align-middle',
+                                  getAreaCellClass(colType),
                                   areaDivider && 'border-r-2 border-r-border'
                                 )}
                               >
-                                {appointment ? (
-                                  isReadOnly ? (
-                                    <div
-                                      className={cn(
-                                        'w-full text-left px-2 py-1.5 rounded-lg border select-none min-w-0',
-                                        getAppointmentStyle(appointment)
-                                      )}
-                                    >
-                                      <div className="flex items-center gap-1 text-xs font-semibold min-w-0">
-                                        <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                        <span className="truncate">Ocupado</span>
-                                      </div>
-                                      <div className="text-[11px] opacity-80 truncate mt-0.5">
-                                        Indisponível
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCellClick(slot, prof.id)}
-                                      title={`${appointment.clientName} — ${appointment.service.name}`}
-                                      className={cn(
-                                        'w-full text-left px-2 py-1.5 rounded-lg border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0',
-                                        getAppointmentStyle(appointment)
-                                      )}
-                                    >
-                                      <div className="flex items-center justify-between gap-1 min-w-0">
-                                        <span className="font-semibold text-xs truncate">
-                                          {appointment.clientName}
-                                        </span>
-                                        {appointment.status === 'CONFIRMED' && (
-                                          <Check
-                                            className="h-3.5 w-3.5 shrink-0"
-                                            aria-hidden="true"
-                                          />
-                                        )}
-                                      </div>
-                                      <div className="text-[11px] opacity-90 truncate mt-0.5 flex items-center gap-1 min-w-0">
-                                        <Scissors
-                                          className="h-3 w-3 shrink-0 opacity-75"
-                                          aria-hidden="true"
-                                        />
-                                        <span className="truncate">{appointment.service.name}</span>
-                                      </div>
-                                    </button>
-                                  )
-                                ) : isReadOnly ? (
-                                  <div
-                                    className={cn(
-                                      'w-full rounded-md flex items-center justify-center text-[10px] text-confirmed-fg/70 font-medium select-none',
-                                      rowHasBooking ? 'h-11' : 'h-5'
-                                    )}
-                                  >
-                                    Livre
+                                {isReadOnly ? (
+                                  <div className="w-full h-5 rounded-sm flex items-center justify-center text-[9px] text-confirmed-fg/65 font-medium select-none">
+                                    {isHour || isHalfHour ? 'Livre' : ''}
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={() => handleCellClick(slot, prof.id)}
+                                    onClick={() => openBookingModal(slot, prof.id)}
                                     aria-label={`Agendar ${prof.name} às ${slot}`}
                                     className={cn(
-                                      'w-full rounded-md flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group',
-                                      rowHasBooking ? 'h-11' : 'h-5',
-                                      getAreaSlotHoverClass(prof.type)
+                                      'w-full h-5 rounded-sm flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group',
+                                      getAreaSlotHoverClass(colType)
                                     )}
                                   >
                                     <Plus
-                                      className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+                                      className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
                                       aria-hidden="true"
                                     />
                                   </button>
@@ -964,14 +1544,16 @@ export default function ScheduleDashboard({
 
       {/* MODAL 1: Booking Dialog */}
       <Dialog open={isBookOpen} onOpenChange={setIsBookOpen}>
-        <DialogContent className="sm:max-w-lg rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+        <DialogContent className="sm:max-w-lg rounded-2xl bg-card border-border text-card-foreground overscroll-contain max-h-[92dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-display text-2xl font-semibold">
               Novo Agendamento
             </DialogTitle>
             <DialogDescription>
-              Horário selecionado:{' '}
-              <strong className="text-foreground tabular-nums">{selectedSlot}</strong> em{' '}
+              <strong className="text-foreground tabular-nums">
+                {selectedSlot} – {bookingEndTime}
+              </strong>{' '}
+              ({formatDuration(bookingDuration)}) em{' '}
               <strong className="text-foreground tabular-nums">
                 {formatShortDate(selectedDate)}
               </strong>
@@ -990,66 +1572,140 @@ export default function ScheduleDashboard({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="slotSelect">Horário</Label>
-                <Select value={selectedSlot} onValueChange={(val) => val && setSelectedSlot(val)}>
-                  <SelectTrigger id="slotSelect" className="w-full">
-                    <SelectValue placeholder="Escolha o horário" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIME_SLOTS.map((slot) => (
-                      <SelectItem key={slot} value={slot}>
-                        {slot}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="slotSelect">Início</Label>
+                  <Select value={selectedSlot} onValueChange={(val) => val && setSelectedSlot(val)}>
+                    <SelectTrigger id="slotSelect" className="w-full tabular-nums">
+                      <SelectValue placeholder="Início" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIME_SLOTS.map((slot) => (
+                        <SelectItem key={slot} value={slot}>
+                          {slot}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="endTimeSelect">Término</Label>
+                  <Select
+                    value={String(bookingDuration)}
+                    onValueChange={(val) => val && setBookingDuration(Number(val))}
+                  >
+                    <SelectTrigger id="endTimeSelect" className="w-full tabular-nums">
+                      <SelectValue placeholder="Término">
+                        {() => `${bookingEndTime} (${formatDuration(bookingDuration)})`}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DURATION_OPTIONS.map((mins) => {
+                        const endStr = minutesToSlot(slotToMinutes(selectedSlot) + mins);
+                        return (
+                          <SelectItem key={mins} value={String(mins)}>
+                            {endStr} ({formatDuration(mins)})
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="profSelect">Profissional</Label>
-                <Select
-                  value={selectedProfId}
-                  onValueChange={(val) => {
-                    const nextId = val || '';
-                    setSelectedProfId(nextId);
-                    if (nextId) {
-                      setSelectedServiceId(pickDefaultServiceForProf(nextId));
-                    }
-                  }}
-                >
-                  <SelectTrigger id="profSelect" className="w-full">
-                    <SelectValue placeholder="Selecione a profissional">
-                      {(value) => {
-                        const p = displayedProfessionals.find((item) => item.id === value);
-                        return p ? p.name : 'Selecione a profissional';
-                      }}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {displayedProfessionals.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name} ({SPECIALTY_LABELS[p.type]})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              {/* Quick 15-min / standard duration pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground mr-0.5">Duração rápida:</span>
+                {QUICK_DURATION_PRESETS.map((mins) => {
+                  const active = bookingDuration === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setBookingDuration(mins)}
+                      aria-pressed={active}
+                      className={cn(
+                        'px-2.5 py-1 rounded-full text-[11px] font-semibold border tabular-nums transition-colors',
+                        active
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground'
+                      )}
+                    >
+                      {formatDuration(mins)}
+                    </button>
+                  );
+                })}
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="profSelect">Profissional</Label>
+              <Select
+                value={selectedProfId}
+                onValueChange={(val) => {
+                  const nextId = val || '';
+                  setSelectedProfId(nextId);
+                  if (nextId) {
+                    const defSvc = pickDefaultServiceForProf(nextId);
+                    setSelectedServiceId(defSvc?.id || '');
+                    if (defSvc) {
+                      setBookingDuration(snapDuration15(defSvc.durationMinutes ?? 30));
+                    }
+                  }
+                }}
+              >
+                <SelectTrigger id="profSelect" className="w-full">
+                  <SelectValue placeholder="Selecione a profissional">
+                    {(value) => {
+                      const p = roleProfessionals.find((item) => item.id === value);
+                      if (!p) return 'Selecione a profissional';
+                      const specs = getProfessionalSpecialties(p)
+                        .map((s) => SPECIALTY_LABELS[s])
+                        .join(' · ');
+                      return `${p.name} (${specs})`;
+                    }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {roleProfessionals.map((p) => {
+                    const specs = getProfessionalSpecialties(p)
+                      .map((s) => SPECIALTY_LABELS[s])
+                      .join(' · ');
+                    return (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name} ({specs})
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="serviceSelect">
                 Serviço
-                {selectedBookingProf && (
+                {selectedBookingProfSpecialties.length > 0 && (
                   <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                    ({SPECIALTY_LABELS[selectedBookingProf.type]})
+                    (
+                    {selectedBookingProfSpecialties
+                      .map((s) => SPECIALTY_LABELS[s])
+                      .join(' · ')}
+                    )
                   </span>
                 )}
               </Label>
               <Select
                 value={selectedServiceId}
-                onValueChange={(val) => setSelectedServiceId(val || '')}
+                onValueChange={(val) => {
+                  const nextSvcId = val || '';
+                  setSelectedServiceId(nextSvcId);
+                  const svc = availableServicesForBooking.find((s) => s.id === nextSvcId);
+                  if (svc) {
+                    setBookingDuration(snapDuration15(svc.durationMinutes ?? 30));
+                  }
+                }}
               >
                 <SelectTrigger id="serviceSelect" className="w-full">
                   <SelectValue placeholder="Selecione um serviço">
@@ -1311,13 +1967,18 @@ export default function ScheduleDashboard({
 
       {/* MODAL 2: Appointment Details Dialog (never opens for Visitors) */}
       <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
-        <DialogContent className="sm:max-w-lg rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+        <DialogContent className="sm:max-w-lg rounded-2xl bg-card border-border text-card-foreground overscroll-contain max-h-[92dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-display text-2xl font-semibold">
               Detalhes do Atendimento
             </DialogTitle>
-            <DialogDescription>
-              {selectedApp ? formatDateTime(selectedApp.date) : ''}
+            <DialogDescription className="tabular-nums">
+              {selectedApp
+                ? `${formatDateTime(selectedApp.date)} até ${formatEndTime(
+                    selectedApp.date,
+                    snapDuration15(selectedApp.durationMinutes ?? 30)
+                  )} (${formatDuration(snapDuration15(selectedApp.durationMinutes ?? 30))})`
+                : ''}
             </DialogDescription>
           </DialogHeader>
 
@@ -1388,6 +2049,86 @@ export default function ScheduleDashboard({
                   </dd>
                 </div>
               </dl>
+
+              {/* Duration adjuster (15-min steps — works on mobile & desktop) */}
+              {selectedApp.payoutStatus !== 'SETTLED' && (
+                <div className="p-3.5 rounded-xl bg-secondary/40 border border-border space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Duração & Término
+                    </span>
+                    <span className="text-xs font-semibold text-foreground tabular-nums">
+                      {formatTimeSlot(selectedApp.date)} –{' '}
+                      {formatEndTime(
+                        selectedApp.date,
+                        snapDuration15(selectedApp.durationMinutes ?? 30)
+                      )}{' '}
+                      ({formatDuration(snapDuration15(selectedApp.durationMinutes ?? 30))})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          detailsBusy ||
+                          snapDuration15(selectedApp.durationMinutes ?? 30) <= 15
+                        }
+                        onClick={() =>
+                          handleDetailsDurationUpdate(
+                            snapDuration15(selectedApp.durationMinutes ?? 30) - 15
+                          )
+                        }
+                        className="h-8 rounded-full px-2.5 text-xs"
+                      >
+                        <Minus className="h-3 w-3 mr-1" aria-hidden="true" />
+                        15m
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          detailsBusy ||
+                          snapDuration15(selectedApp.durationMinutes ?? 30) >= 360
+                        }
+                        onClick={() =>
+                          handleDetailsDurationUpdate(
+                            snapDuration15(selectedApp.durationMinutes ?? 30) + 15
+                          )
+                        }
+                        className="h-8 rounded-full px-2.5 text-xs"
+                      >
+                        <Plus className="h-3 w-3 mr-1" aria-hidden="true" />
+                        15m
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[30, 45, 60, 90, 120].map((mins) => {
+                        const active = snapDuration15(selectedApp.durationMinutes ?? 30) === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            disabled={detailsBusy}
+                            onClick={() => handleDetailsDurationUpdate(mins)}
+                            className={cn(
+                              'px-2 py-1 rounded-full text-[11px] font-semibold border tabular-nums transition-colors',
+                              active
+                                ? 'bg-primary text-primary-foreground border-primary'
+                                : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                            )}
+                          >
+                            {formatDuration(mins)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {selectedApp.payoutStatus === 'SETTLED' && (
                 <div className="p-3.5 rounded-xl bg-accent/60 border border-border text-accent-foreground text-xs">

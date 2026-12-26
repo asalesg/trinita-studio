@@ -106,3 +106,39 @@ export function getSpecialtyBadgeClass(type: string): string {
   return 'bg-hair-bg text-hair-fg border-hair-border';
 }
 
+export function getProfessionalSpecialties<T extends string>(prof: {
+  type: T;
+  specialties?: T[] | null;
+}): T[] {
+  if (prof.specialties && prof.specialties.length > 0) {
+    return Array.from(new Set(prof.specialties));
+  }
+  return [prof.type];
+}
+
+export function formatDuration(minutes: number): string {
+  const safe = Math.max(15, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  if (h === 0) return `${m} min`;
+  if (m === 0) return `${h}h`;
+  return `${h}h${String(m).padStart(2, '0')}`;
+}
+
+export function formatEndTime(startDate: Date | string, durationMinutes: number): string {
+  const start = typeof startDate === 'string' ? new Date(startDate) : startDate;
+  const end = new Date(start.getTime() + Math.max(15, durationMinutes) * 60_000);
+  return formatTimeSlot(end);
+}
+
+export function slotToMinutes(slot: string): number {
+  const [h, m] = slot.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+export function minutesToSlot(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+

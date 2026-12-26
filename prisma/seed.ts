@@ -26,9 +26,32 @@ function saoPauloMonthDate(monthsAgo: number, dayOfMonth: number, hours: number)
 async function main() {
   const ifEmpty = process.argv.includes('--if-empty');
   if (ifEmpty) {
+    // Non-destructive backfill for multi-specialty support (including Iram = Manicure + Cabeleireira)
+    const existingProfs = await prisma.professional.findMany();
+    for (const p of existingProfs) {
+      if (!p.specialties || p.specialties.length === 0) {
+        const nextSpecialties =
+          p.name.trim().toLowerCase() === 'iram'
+            ? (['MANICURE', 'HAIRDRESSER'] as const)
+            : ([p.type] as const);
+        await prisma.professional.update({
+          where: { id: p.id },
+          data: { specialties: [...nextSpecialties] },
+        });
+      } else if (
+        p.name.trim().toLowerCase() === 'iram' &&
+        !p.specialties.includes('HAIRDRESSER')
+      ) {
+        await prisma.professional.update({
+          where: { id: p.id },
+          data: { specialties: Array.from(new Set([...p.specialties, 'HAIRDRESSER'])) },
+        });
+      }
+    }
+
     const existingUsers = await prisma.user.count();
     if (existingUsers > 0) {
-      console.log(`Banco já populado (${existingUsers} usuários). Pulando seed automático.`);
+      console.log(`Banco já populado (${existingUsers} usuários). Backfill aplicado; pulando seed.`);
       return;
     }
   }
@@ -333,16 +356,17 @@ async function main() {
   });
 
   console.log('Criando equipe real do Trinitá Studio (sem sobrenome)...');
-  // Manicures: Iram, Rute, Néia e Thais
+  // Manicures: Iram (Manicure + Cabeleireira), Rute, Néia e Thais
   const iram = await prisma.professional.create({
     data: {
       name: 'Iram',
       type: 'MANICURE',
+      specialties: ['MANICURE', 'HAIRDRESSER'],
       phone: null,
       email: null,
       document: null,
       pixKey: null,
-      bio: 'Manicure especialista em cutilagem e esmaltação.',
+      bio: 'Manicure e cabeleireira especialista em cutilagem, esmaltação e escovas.',
       commissionRate: 0.6,
       joinedAt: saoPauloMonthDate(12, 10, 9),
     },
@@ -352,6 +376,7 @@ async function main() {
     data: {
       name: 'Rute',
       type: 'MANICURE',
+      specialties: ['MANICURE'],
       phone: null,
       email: null,
       document: null,
@@ -366,6 +391,7 @@ async function main() {
     data: {
       name: 'Néia',
       type: 'MANICURE',
+      specialties: ['MANICURE'],
       phone: null,
       email: null,
       document: null,
@@ -380,6 +406,7 @@ async function main() {
     data: {
       name: 'Thais',
       type: 'MANICURE',
+      specialties: ['MANICURE'],
       phone: null,
       email: null,
       document: null,
@@ -395,6 +422,7 @@ async function main() {
     data: {
       name: 'Dora',
       type: 'HAIRDRESSER',
+      specialties: ['HAIRDRESSER'],
       phone: null,
       email: null,
       document: null,
@@ -409,6 +437,7 @@ async function main() {
     data: {
       name: 'Vivi',
       type: 'HAIRDRESSER',
+      specialties: ['HAIRDRESSER'],
       phone: null,
       email: null,
       document: null,
@@ -424,6 +453,7 @@ async function main() {
     data: {
       name: 'Rosa',
       type: 'DEPILATION',
+      specialties: ['DEPILATION'],
       phone: null,
       email: null,
       document: null,

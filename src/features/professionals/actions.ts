@@ -64,6 +64,7 @@ export interface ProfessionalTeamSummary {
   id: string;
   name: string;
   type: ProfessionalType;
+  specialties: ProfessionalType[];
   phone: string | null;
   email: string | null;
   document: string | null;
@@ -136,6 +137,7 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
         id: p.id,
         name: p.name,
         type: p.type,
+        specialties: p.specialties && p.specialties.length > 0 ? p.specialties : [p.type],
         phone: p.phone,
         email: p.email,
         document: p.document,
@@ -159,12 +161,25 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
 }
 
 export interface ProfessionalInputExtra {
+  specialties?: ProfessionalType[];
   phone?: string;
   email?: string;
   document?: string;
   pixKey?: string;
   bio?: string;
   commissionRate?: number;
+}
+
+function normalizeSpecialties(
+  primaryType: ProfessionalType,
+  specialties?: ProfessionalType[]
+): ProfessionalType[] {
+  const list = specialties && specialties.length > 0 ? specialties : [primaryType];
+  const unique = Array.from(new Set(list));
+  if (!unique.includes(primaryType)) {
+    unique.unshift(primaryType);
+  }
+  return unique;
 }
 
 export async function createProfessional(
@@ -189,11 +204,13 @@ export async function createProfessional(
       extra?.commissionRate && extra.commissionRate > 0 && extra.commissionRate <= 1
         ? extra.commissionRate
         : 0.6;
+    const normalizedSpecialties = normalizeSpecialties(type, extra?.specialties);
 
     const newProfessional = await db.professional.create({
       data: {
         name: name.trim(),
-        type,
+        type: normalizedSpecialties[0],
+        specialties: normalizedSpecialties,
         phone: extra?.phone?.trim() || null,
         email: extra?.email?.trim() || null,
         document: extra?.document?.trim() || null,
@@ -229,6 +246,7 @@ export async function updateProfessional(
   data: {
     name: string;
     type: ProfessionalType;
+    specialties?: ProfessionalType[];
     phone?: string;
     email?: string;
     document?: string;
@@ -255,12 +273,14 @@ export async function updateProfessional(
       data.commissionRate && data.commissionRate > 0 && data.commissionRate <= 1
         ? data.commissionRate
         : 0.6;
+    const normalizedSpecialties = normalizeSpecialties(data.type, data.specialties);
 
     const updated = await db.professional.update({
       where: { id },
       data: {
         name: data.name.trim(),
-        type: data.type,
+        type: normalizedSpecialties[0],
+        specialties: normalizedSpecialties,
         phone: data.phone?.trim() || null,
         email: data.email?.trim() || null,
         document: data.document?.trim() || null,
@@ -426,6 +446,7 @@ export interface ProfessionalProfileReport {
     id: string;
     name: string;
     type: ProfessionalType;
+    specialties: ProfessionalType[];
     phone: string | null;
     email: string | null;
     document: string | null;
@@ -608,6 +629,8 @@ export async function getProfessionalProfileReport(
           id: prof.id,
           name: prof.name,
           type: prof.type,
+          specialties:
+            prof.specialties && prof.specialties.length > 0 ? prof.specialties : [prof.type],
           phone: prof.phone,
           email: prof.email,
           document: prof.document,
