@@ -8,6 +8,6 @@ export default defineConfig({
   },
   engine: 'classic',
   datasource: {
-    url: process.env.DATABASE_URL ?? 'file:./prisma/demo.db',
+    url: process.env.DATABASE_URL ?? 'postgresql://localhost:5432/trinita_studio',
   },
 });

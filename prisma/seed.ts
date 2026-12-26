@@ -24,6 +24,15 @@ function saoPauloMonthDate(monthsAgo: number, dayOfMonth: number, hours: number)
 }
 
 async function main() {
+  const ifEmpty = process.argv.includes('--if-empty');
+  if (ifEmpty) {
+    const existingUsers = await prisma.user.count();
+    if (existingUsers > 0) {
+      console.log(`Banco já populado (${existingUsers} usuários). Pulando seed automático.`);
+      return;
+    }
+  }
+
   console.log('Limpando banco de dados...');
   await prisma.appointment.deleteMany({});
   await prisma.user.deleteMany({});
