@@ -3,6 +3,7 @@ import {
   enterVisitorMode,
   loginDemoPersona,
   loginWithCredentials,
+  changeOwnPassword,
   logout,
   getSession,
 } from './actions';
@@ -216,6 +217,38 @@ describe('Auth Slices Server Actions', () => {
       });
       expect(wrong.success).toBe(false);
       expect(wrong.error).toContain('incorretos');
+    });
+  });
+
+  describe('changeOwnPassword', () => {
+    it('allows setting initial password when logged in and rejects short passwords', async () => {
+      vi.spyOn(db.user, 'findUnique').mockResolvedValueOnce({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      } as any);
+      await loginDemoPersona('ro');
+
+      const tooShort = await changeOwnPassword({ newPassword: '12' });
+      expect(tooShort.success).toBe(false);
+
+      vi.spyOn(db.user, 'findUnique').mockResolvedValueOnce({
+        id: 'usr-ro',
+        username: 'ro',
+        passwordHash: null,
+      } as any);
+      const updateSpy = vi.spyOn(db.user, 'update').mockResolvedValue({} as any);
+
+      const ok = await changeOwnPassword({ newPassword: 'novaSenha123' });
+      expect(ok.success).toBe(true);
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'usr-ro' },
+          data: expect.objectContaining({ passwordHash: expect.any(String) }),
+        })
+      );
     });
   });
 });

@@ -867,7 +867,7 @@ export default function ProfessionalProfileView({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="editEmail">E-mail de acesso (Google ou site)</Label>
+                  <Label htmlFor="editEmail">E-mail de acesso</Label>
                   <Input
                     id="editEmail"
                     type="email"
@@ -887,13 +887,13 @@ export default function ProfessionalProfileView({
                   id="editAccessPassword"
                   type="password"
                   autoComplete="new-password"
-                  placeholder="Deixe vazio para manter a senha atual ou entrar pelo Google…"
+                  placeholder="Deixe vazio para manter a senha atual…"
                   value={accessPassword}
                   onChange={(e) => setAccessPassword(e.target.value)}
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  O e-mail salvo acima é o que libera o acesso desta funcionária ao sistema (Google
-                  ou e-mail e senha).
+                  O e-mail e a senha salvos aqui liberam o acesso individual desta funcionária no
+                  sistema.
                 </p>
               </div>
 

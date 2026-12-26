@@ -3,8 +3,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
-import { verifyPassword } from '@/lib/password';
+import { hashPassword, verifyPassword } from '@/lib/password';
 import { Role } from '@prisma/client';
+import { revalidatePath } from 'next/cache';
 
 export interface UserSession {
   id: string;
@@ -60,7 +61,7 @@ async function persistSessionCookie(sessionData: UserSession) {
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24, // 1 day
+    maxAge: 60 * 60 * 24 * 30, // 30 days
   });
 }
 
@@ -246,4 +247,145 @@ export async function getSession(): Promise<UserSession | null> {
   }
 
   return decodeSession(sessionCookie.value);
+}
+
+export async function changeOwnPassword(input: {
+  currentPassword?: string;
+  newPassword: string;
+}) {
+  try {
+    const session = await getSession();
+    if (!session || session.role === 'CUSTOMER') {
+      return { success: false, error: 'Não autorizado.' };
+    }
+
+    const nextPassword = input.newPassword.trim();
+    if (nextPassword.length < 4) {
+      return { success: false, error: 'A nova senha deve ter pelo menos 4 caracteres.' };
+    }
+
+    const user = await db.user.findUnique({
+      where: { id: session.id },
+    });
+
+    if (!user) {
+      return { success: false, error: 'Usuário não encontrado.' };
+    }
+
+    if (user.passwordHash) {
+      if (!input.currentPassword || !verifyPassword(input.currentPassword, user.passwordHash)) {
+        return { success: false, error: 'A senha atual informada está incorreta.' };
+      }
+    }
+
+    await db.user.update({
+      where: { id: user.id },
+      data: { passwordHash: hashPassword(nextPassword) },
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error('Error changing own password:', error);
+    return { success: false, error: 'Erro ao atualizar sua senha.' };
+  }
+}
+
+export interface AdminAccountSummary {
+  id: string;
+  username: string;
+  name: string;
+  email: string | null;
+  hasPassword: boolean;
+}
+
+export async function getAdminUsers(): Promise<AdminAccountSummary[]> {
+  try {
+    const session = await getSession();
+    if (!session || session.role !== 'ADMIN') {
+      return [];
+    }
+
+    const admins = await db.user.findMany({
+      where: {
+        role: 'ADMIN',
+        NOT: { username: 'admin' }, // hide legacy alias
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return admins.map((u) => ({
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      email: u.email,
+      hasPassword: Boolean(u.passwordHash),
+    }));
+  } catch (error) {
+    console.error('Error fetching admin users:', error);
+    return [];
+  }
+}
+
+export async function updateAdminAccess(input: {
+  userId: string;
+  email?: string;
+  password?: string;
+}) {
+  try {
+    const session = await getSession();
+    if (!session || session.role !== 'ADMIN') {
+      return { success: false, error: 'Apenas administradoras podem gerenciar contas ADM.' };
+    }
+
+    const target = await db.user.findUnique({
+      where: { id: input.userId },
+    });
+
+    if (!target || target.role !== 'ADMIN') {
+      return { success: false, error: 'Conta administrativa não encontrada.' };
+    }
+
+    const normalizedEmail = input.email?.trim().toLowerCase() || null;
+    const rawPassword = input.password?.trim() || '';
+
+    if (normalizedEmail && !normalizedEmail.includes('@')) {
+      return { success: false, error: 'Informe um e-mail válido.' };
+    }
+    if (rawPassword && rawPassword.length < 4) {
+      return { success: false, error: 'A senha deve ter pelo menos 4 caracteres.' };
+    }
+
+    if (normalizedEmail) {
+      const collision = await db.user.findFirst({
+        where: {
+          email: { equals: normalizedEmail, mode: 'insensitive' },
+          NOT: { id: target.id },
+        },
+      });
+      if (collision) {
+        return { success: false, error: 'Este e-mail já está em uso por outra conta.' };
+      }
+    }
+
+    await db.user.update({
+      where: { id: target.id },
+      data: {
+        email: normalizedEmail,
+        ...(rawPassword ? { passwordHash: hashPassword(rawPassword) } : {}),
+      },
+    });
+
+    if (target.professionalId) {
+      await db.professional.update({
+        where: { id: target.professionalId },
+        data: { email: normalizedEmail },
+      });
+    }
+
+    revalidatePath('/dashboard/team');
+    return { success: true };
+  } catch (error) {
+    console.error('Error updating admin access:', error);
+    return { success: false, error: 'Erro ao atualizar acesso administrativo.' };
+  }
 }

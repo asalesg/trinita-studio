@@ -4,6 +4,11 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { ProfessionalType } from '@prisma/client';
 import {
+  AdminAccountSummary,
+  getAdminUsers,
+  updateAdminAccess,
+} from '@/features/auth/actions';
+import {
   archiveOrDeleteProfessional,
   createProfessional,
   getProfessionalsWithSummary,
@@ -36,6 +41,7 @@ import {
   Mail,
   Link2,
   Check,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -48,6 +54,7 @@ import { cn } from '@/lib/utils';
 
 interface TeamDirectoryProps {
   initialTeam: ProfessionalTeamSummary[];
+  initialAdmins?: AdminAccountSummary[];
 }
 
 type FilterSpecialty = 'ALL' | ProfessionalType;
@@ -58,8 +65,17 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
+export default function TeamDirectory({
+  initialTeam,
+  initialAdmins = [],
+}: TeamDirectoryProps) {
   const [team, setTeam] = useState<ProfessionalTeamSummary[]>(initialTeam);
+  const [admins, setAdmins] = useState<AdminAccountSummary[]>(initialAdmins);
+  const [editingAdmin, setEditingAdmin] = useState<AdminAccountSummary | null>(null);
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [savingAdmin, setSavingAdmin] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterSpecialty>('ALL');
   const [showArchived, setShowArchived] = useState(false);
   const [confirmProfId, setConfirmProfId] = useState<string | null>(null);
@@ -182,6 +198,35 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
     }
   };
 
+  const openEditAdmin = (adm: AdminAccountSummary) => {
+    setEditingAdmin(adm);
+    setAdminEmail(adm.email || '');
+    setAdminPassword('');
+    setAdminError(null);
+  };
+
+  const handleSaveAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAdmin) return;
+    setAdminError(null);
+    setSavingAdmin(true);
+    const res = await updateAdminAccess({
+      userId: editingAdmin.id,
+      email: adminEmail,
+      password: adminPassword || undefined,
+    });
+    setSavingAdmin(false);
+
+    if (res.success) {
+      setEditingAdmin(null);
+      setFeedback(`Acesso administrativo de ${editingAdmin.name} atualizado.`);
+      const freshAdmins = await getAdminUsers();
+      setAdmins(freshAdmins);
+    } else {
+      setAdminError(res.error || 'Erro ao atualizar acesso ADM.');
+    }
+  };
+
   const toggleNewSpecialty = (spec: ProfessionalType) => {
     setSelectedSpecialties((prev) => {
       if (prev.includes(spec)) {
@@ -284,8 +329,8 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
             Como funciona o acesso da equipe e das visitantes
           </p>
           <p>
-            O <strong>e-mail cadastrado no perfil</strong> de cada funcionária libera automaticamente
-            o login dela (Google ou e-mail e senha). Visitantes acessam apenas para consultar
+            O <strong>e-mail e a senha cadastrados no perfil</strong> de cada funcionária liberam o
+            login dela no sistema (sessão de 30 dias). Visitantes acessam apenas para consultar
             horários livres.
           </p>
         </div>
@@ -311,6 +356,47 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
       </div>
 
       {/* Feedback Banner */}
+      {admins.length > 0 && !showArchived && (
+        <section
+          aria-label="Contas da Administração"
+          className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-foreground">
+              Contas da Administração (ADM)
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {admins.map((adm) => (
+              <div
+                key={adm.id}
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-secondary/45 border border-border/80"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground truncate">{adm.name}</div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    {adm.email || 'Sem e-mail cadastrado'}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">
+                    {adm.hasPassword ? 'Senha ativa ✓' : 'Senha pendente'}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => openEditAdmin(adm)}
+                  className="h-8 rounded-full px-2.5 text-xs shrink-0"
+                >
+                  <Pencil className="h-3 w-3 mr-1" aria-hidden="true" />
+                  Editar
+                </Button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {feedback && (
         <div
           role="status"
@@ -751,7 +837,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="pEmail">E-mail de acesso (Google ou site)</Label>
+                <Label htmlFor="pEmail">E-mail de acesso</Label>
                 <Input
                   id="pEmail"
                   name="pEmail"
@@ -772,13 +858,12 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
                 name="pAccessPassword"
                 type="password"
                 autoComplete="new-password"
-                placeholder="Deixe vazio se ela for entrar apenas pelo Google…"
+                placeholder="Mínimo 4 caracteres (pode definir agora ou depois)…"
                 value={accessPassword}
                 onChange={(e) => setAccessPassword(e.target.value)}
               />
               <p className="text-[11px] text-muted-foreground">
-                Este e-mail é o que fica liberado para a funcionária entrar com Google ou com a
-                senha cadastrada aqui.
+                Este e-mail e esta senha liberam o login individual da funcionária no sistema.
               </p>
             </div>
 
@@ -852,6 +937,73 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
                 className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 {saving ? 'Criando perfil…' : 'Criar Perfil da Profissional'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit ADM Account Access Dialog */}
+      <Dialog open={Boolean(editingAdmin)} onOpenChange={(o) => !o && setEditingAdmin(null)}>
+        <DialogContent className="sm:max-w-md rounded-2xl bg-card border-border text-card-foreground">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl font-semibold">
+              Acesso ADM — {editingAdmin?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Defina o e-mail e a senha utilizados por esta conta para entrar como Administradora.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveAdmin} className="space-y-4 pt-1">
+            {adminError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+              >
+                {adminError}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="admEmail">E-mail de login</Label>
+              <Input
+                id="admEmail"
+                type="email"
+                placeholder="nome@gmail.com"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="admPassword">Nova senha (opcional)</Label>
+              <Input
+                id="admPassword"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Deixe vazio para manter a senha atual"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+              />
+            </div>
+
+            <DialogFooter className="pt-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingAdmin(null)}
+                className="rounded-full"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingAdmin}
+                className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                {savingAdmin ? 'Salvando…' : 'Salvar acesso ADM'}
               </Button>
             </DialogFooter>
           </form>

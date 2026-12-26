@@ -29,36 +29,9 @@ import { cn } from '@/lib/utils';
 
 interface LoginPortalProps {
   demoModeEnabled: boolean;
-  googleConfigured: boolean;
 }
 
-function GoogleIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.29A7.22 7.22 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96Z"
-      />
-    </svg>
-  );
-}
-
-export default function LoginPortal({
-  demoModeEnabled,
-  googleConfigured,
-}: LoginPortalProps) {
+export default function LoginPortal({ demoModeEnabled }: LoginPortalProps) {
   const router = useRouter();
   const [openAuthPanel, setOpenAuthPanel] = useState<'ADMIN' | 'PROFESSIONAL' | null>(null);
   const [email, setEmail] = useState('');
@@ -128,42 +101,11 @@ export default function LoginPortal({
 
   const renderCredentialsForm = (portal: 'ADMIN' | 'PROFESSIONAL') => (
     <div className="pt-3.5 mt-3.5 border-t border-border space-y-3">
-      <div className="space-y-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!googleConfigured}
-          className="w-full rounded-xl h-10 bg-background border-border font-medium text-xs sm:text-sm gap-2.5 disabled:opacity-65"
-        >
-          <GoogleIcon className="h-4 w-4 shrink-0" />
-          <span>Continuar com Google</span>
-          {!googleConfigured && (
-            <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-semibold">
-              Em breve
-            </span>
-          )}
-        </Button>
-        {!googleConfigured && (
-          <p className="text-[11px] text-muted-foreground leading-snug">
-            O login com Google será ativado após a validação final. Entre com e-mail e senha
-            cadastrados ou utilize os botões de teste no final da página.
-          </p>
-        )}
-      </div>
-
-      <div className="relative flex items-center py-0.5">
-        <div className="flex-grow border-t border-border" />
-        <span className="shrink mx-3 text-[11px] uppercase tracking-wider text-muted-foreground">
-          e-mail e senha
-        </span>
-        <div className="flex-grow border-t border-border" />
-      </div>
-
       <form onSubmit={(e) => handleCredentialsSubmit(e, portal)} className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="space-y-1">
             <Label htmlFor={`email-${portal}`} className="text-xs">
-              E-mail autorizado
+              E-mail cadastrado
             </Label>
             <div className="relative">
               <Mail
@@ -222,6 +164,10 @@ export default function LoginPortal({
             'Confirmar login Funcionária'
           )}
         </Button>
+
+        <p className="text-[11px] text-muted-foreground text-center">
+          Sessão mantida por 30 dias no seu aparelho após o login.
+        </p>
       </form>
     </div>
   );
@@ -249,15 +195,15 @@ export default function LoginPortal({
             Agenda calma, equipe e repasses sob controle.
           </h1>
           <p className="text-sm sm:text-base text-primary-foreground/80 leading-relaxed">
-            Acesso autenticado para administração e funcionárias cadastradas, e consulta pública
-            somente leitura para clientes que vêm pelo WhatsApp ou Instagram.
+            Acesso por e-mail e senha para administração e funcionárias cadastradas, e consulta
+            pública somente leitura para clientes que vêm pelo WhatsApp ou Instagram.
           </p>
         </div>
 
         <dl className="grid grid-cols-2 gap-6 pt-6 border-t border-primary-foreground/15 text-sm">
           <div>
             <dt className="text-primary-foreground/65 text-xs">Equipe &amp; ADM</dt>
-            <dd className="font-semibold mt-1">Login por E-mail (Google em breve)</dd>
+            <dd className="font-semibold mt-1">E-mail e senha (30 dias)</dd>
           </div>
           <div>
             <dt className="text-primary-foreground/65 text-xs">Visitantes</dt>
@@ -278,8 +224,8 @@ export default function LoginPortal({
               Como deseja entrar?
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Escolha o seu perfil de acesso. Funcionárias entram com o mesmo e-mail cadastrado em
-              seu perfil no sistema.
+              Escolha o seu perfil de acesso. Funcionárias entram com o e-mail e a senha
+              cadastrados no seu perfil em Equipe.
             </p>
           </div>
 
@@ -294,7 +240,7 @@ export default function LoginPortal({
           )}
 
           <div className="space-y-3">
-            {/* 1. ADM (Requires authentication — never auto-logs in!) */}
+            {/* 1. ADM */}
             <div
               className={cn(
                 'rounded-2xl border bg-card p-4 sm:p-5 transition-colors',
@@ -345,7 +291,7 @@ export default function LoginPortal({
               {openAuthPanel === 'ADMIN' && renderCredentialsForm('ADMIN')}
             </div>
 
-            {/* 2. FUNCIONÁRIAS (Requires authentication — never auto-logs in!) */}
+            {/* 2. FUNCIONÁRIAS */}
             <div
               className={cn(
                 'rounded-2xl border bg-card p-4 sm:p-5 transition-colors',
@@ -396,7 +342,7 @@ export default function LoginPortal({
               {openAuthPanel === 'PROFESSIONAL' && renderCredentialsForm('PROFESSIONAL')}
             </div>
 
-            {/* 3. VISITANTE / CLIENTE (Public read-only availability) */}
+            {/* 3. VISITANTE / CLIENTE */}
             <div className="rounded-2xl border border-primary/25 bg-accent/25 p-4 sm:p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3.5 min-w-0">
@@ -468,8 +414,8 @@ export default function LoginPortal({
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    O login com Google ainda não está ativo. Para testar e validar como cada perfil
-                    enxerga o sistema, utilize um dos acessos de demonstração abaixo:
+                    Para testar e validar como cada perfil enxerga o sistema sem precisar digitar
+                    senha agora, utilize um dos acessos de demonstração abaixo:
                   </p>
                 </div>
               </div>

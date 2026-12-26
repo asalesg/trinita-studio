@@ -98,21 +98,41 @@ model Client {
 }
 
 model Appointment {
-  id              String            @id @default(uuid())
-  date            DateTime // date and time slot
-  durationMinutes Int               @default(30)
-  clientName      String
-  clientPhone    String
-  professional   Professional      @relation(fields: [professionalId], references: [id], onDelete: Cascade)
-  professionalId String
-  service        Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  serviceId      String
-  pricePaid      Float // gross price paid at appointment time
-  status         AppointmentStatus @default(PENDING)
-  recurrence     RecurrenceType    @default(NONE)
-  payoutStatus   PayoutStatus      @default(UNSETTLED)
-  paymentMethod  String? // PIX, CREDIT_CARD, DEBIT_CARD, CASH
-  paidAt         DateTime?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  id                 String            @id @default(uuid())
+  date               DateTime // date and time slot
+  durationMinutes    Int               @default(30)
+  clientName         String
+  clientPhone        String
+  professional       Professional      @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  professionalId     String
+  service            Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId          String
+  pricePaid          Float // gross price paid at appointment time
+  status             AppointmentStatus @default(PENDING)
+  recurrence         RecurrenceType    @default(NONE)
+  payoutStatus       PayoutStatus      @default(UNSETTLED)
+  paymentMethod      String? // PIX, CREDIT_CARD, DEBIT_CARD, CASH
+  paidAt             DateTime?
+  confirmationSentAt DateTime?
+  reminderNotifiedAt DateTime?
+  reminderSentAt     DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([date, reminderNotifiedAt])
+}
+
+model PushSubscription {
+  id             String   @id @default(uuid())
+  endpoint       String
+  p256dh         String
+  auth           String
+  userId         String
+  role           Role
+  professionalId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId])
+  @@index([endpoint])
 }

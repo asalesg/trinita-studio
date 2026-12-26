@@ -515,3 +515,45 @@ export async function confirmAppointmentOccurrence(id: string, status: Appointme
     return { success: false, error: 'Erro ao confirmar ocorrência do atendimento.' };
   }
 }
+
+export async function markWhatsAppSent(
+  appointmentId: string,
+  kind: 'confirmation' | 'reminder'
+) {
+  try {
+    const session = await getSession();
+    if (!session || session.role === 'CUSTOMER') {
+      return { success: false, error: 'Não autorizado.' };
+    }
+
+    const existing = await db.appointment.findUnique({
+      where: { id: appointmentId },
+    });
+
+    if (!existing) {
+      return { success: false, error: 'Agendamento não encontrado.' };
+    }
+
+    if (
+      session.role === 'PROFESSIONAL' &&
+      existing.professionalId !== session.professionalId
+    ) {
+      return { success: false, error: 'Você só pode atualizar seus próprios agendamentos.' };
+    }
+
+    const now = new Date();
+    const updated = await db.appointment.update({
+      where: { id: appointmentId },
+      data:
+        kind === 'confirmation'
+          ? { confirmationSentAt: now }
+          : { reminderSentAt: now, reminderNotifiedAt: existing.reminderNotifiedAt ?? now },
+    });
+
+    revalidatePath('/dashboard');
+    return { success: true, appointment: updated };
+  } catch (error) {
+    console.error('Error marking WhatsApp notification sent:', error);
+    return { success: false, error: 'Erro ao registrar envio do WhatsApp.' };
+  }
+}

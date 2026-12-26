@@ -6,6 +6,7 @@ import { LogOut, Scissors, ShieldCheck, UserCheck, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ThemeToggle from '@/components/ThemeToggle';
 import DashboardNav from '@/components/DashboardNav';
+import ChangePasswordButton from '@/components/ChangePasswordDialog';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -71,6 +72,8 @@ export default async function DashboardLayout({ children }: DashboardLayoutProps
 
           <div className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle />
+
+            {session.role !== 'CUSTOMER' && <ChangePasswordButton />}
 
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-secondary/80 border border-border">
               <RoleIcon className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />

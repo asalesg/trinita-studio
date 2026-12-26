@@ -28,8 +28,14 @@ import {
   updateAppointmentDuration,
   deleteAppointment,
   confirmAppointmentOccurrence,
+  markWhatsAppSent,
   ClientOption,
 } from '@/features/schedule/actions';
+import PushAlertToggle from '@/features/notifications/components/PushAlertToggle';
+import {
+  buildConfirmationWhatsAppUrl,
+  buildReminderWhatsAppUrl,
+} from '@/lib/whatsapp';
 import {
   Professional,
   ProfessionalType,
@@ -52,6 +58,8 @@ import {
   ChevronRight,
   Loader2,
   Lock,
+  MessageCircle,
+  Bell,
 } from 'lucide-react';
 import { ptBR } from 'date-fns/locale';
 import {
@@ -139,7 +147,20 @@ export default function ScheduleDashboard({
   const [actionFeedback, setActionFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
+    whatsappUrl?: string | null;
+    appointmentId?: string;
+    whatsappSent?: boolean;
   } | null>(null);
+  const [highlightedReminderId, setHighlightedReminderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const remId = params.get('reminder');
+    if (remId) {
+      setHighlightedReminderId(remId);
+    }
+  }, []);
 
   const [mobileProfFilter, setMobileProfFilter] = useState<string>('all');
   const [mobileViewMode, setMobileViewMode] = useState<'all' | 'booked'>('all');
@@ -548,15 +569,67 @@ export default function ScheduleDashboard({
     setBookingBusy(false);
 
     if (result.success) {
+      const bookedProf = roleProfessionals.find((p) => p.id === selectedProfId);
+      const bookedService = activeServices.find((s) => s.id === selectedServiceId);
+      const confirmUrl = buildConfirmationWhatsAppUrl({
+        clientName: clientName.trim(),
+        clientPhone: clientPhone.trim(),
+        professionalName: bookedProf?.name || 'Trinitá Studio',
+        serviceName: bookedService?.name || 'Atendimento',
+        date: dateIso,
+        durationMinutes: bookingDuration,
+        recurrence,
+      });
+
       setIsBookOpen(false);
       setActionFeedback({
         type: 'success',
         message: `Agendamento de ${clientName.trim()} confirmado das ${selectedSlot} às ${bookingEndTime} (${formatDuration(bookingDuration)}).`,
+        whatsappUrl: confirmUrl,
+        appointmentId: result.appointment?.id,
+        whatsappSent: false,
       });
       loadAppointmentsData(selectedDate);
     } else {
       setFormError(result.error || 'Não foi possível salvar o agendamento.');
     }
+  };
+
+  const handleOpenWhatsApp = async (
+    appointmentId: string,
+    url: string | null,
+    kind: 'confirmation' | 'reminder'
+  ) => {
+    if (!url) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+
+    const nowIso = new Date();
+    setAppointments((prev) =>
+      prev.map((a) =>
+        a.id === appointmentId
+          ? kind === 'confirmation'
+            ? { ...a, confirmationSentAt: nowIso }
+            : { ...a, reminderSentAt: nowIso }
+          : a
+      )
+    );
+    setSelectedApp((prev) =>
+      prev && prev.id === appointmentId
+        ? kind === 'confirmation'
+          ? { ...prev, confirmationSentAt: nowIso }
+          : { ...prev, reminderSentAt: nowIso }
+        : prev
+    );
+    if (kind === 'confirmation') {
+      setActionFeedback((prev) =>
+        prev && prev.appointmentId === appointmentId ? { ...prev, whatsappSent: true } : prev
+      );
+    }
+    if (kind === 'reminder' && highlightedReminderId === appointmentId) {
+      setHighlightedReminderId(null);
+    }
+
+    await markWhatsAppSent(appointmentId, kind);
   };
 
   const handleDetailsDurationUpdate = async (newDuration: number) => {
@@ -633,6 +706,24 @@ export default function ScheduleDashboard({
   );
   const confirmedCount = visibleAppointments.filter((a) => a.status === 'CONFIRMED').length;
   const pendingCount = visibleAppointments.length - confirmedCount;
+
+  // Upcoming appointments within ~2h30 that still need a WhatsApp reminder (or clicked from Push)
+  const dueReminders = useMemo(() => {
+    if (isReadOnly) return [];
+    const nowMs = Date.now();
+    const minWindow = nowMs - 10 * 60_000;
+    const maxWindow = nowMs + 150 * 60_000;
+
+    return visibleAppointments
+      .filter((app) => {
+        if (highlightedReminderId && app.id === highlightedReminderId) return true;
+        if (app.reminderSentAt) return false;
+        if (app.status === 'CONFIRMED') return false;
+        const t = new Date(app.date).getTime();
+        return t >= minWindow && t <= maxWindow;
+      })
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  }, [visibleAppointments, isReadOnly, highlightedReminderId]);
 
   const mobileFilteredProfessionals = useMemo(
     () =>
@@ -812,14 +903,17 @@ export default function ScheduleDashboard({
           </div>
 
           {!isReadOnly && (
-            <Button
-              type="button"
-              onClick={() => openBookingModal('09:00', displayedProfessionals[0]?.id || '')}
-              className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium"
-            >
-              <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
-              Novo Agendamento
-            </Button>
+            <>
+              <PushAlertToggle />
+              <Button
+                type="button"
+                onClick={() => openBookingModal('09:00', displayedProfessionals[0]?.id || '')}
+                className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-10 font-medium"
+              >
+                <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                Novo Agendamento
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -845,27 +939,105 @@ export default function ScheduleDashboard({
         </div>
       )}
 
-      {/* Status feedback banner */}
+      {/* Status feedback banner (with 1-click WhatsApp confirmation when just booked) */}
       {actionFeedback && (
         <div
           role="status"
           aria-live="polite"
           className={cn(
-            'flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm',
+            'flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm',
             actionFeedback.type === 'success'
               ? 'bg-confirmed-bg border-confirmed-border text-confirmed-fg'
               : 'bg-destructive/10 border-destructive/30 text-destructive'
           )}
         >
           <span>{actionFeedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setActionFeedback(null)}
-            className="text-xs font-semibold underline underline-offset-4 hover:opacity-80 shrink-0"
-          >
-            Fechar
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {actionFeedback.whatsappUrl && actionFeedback.appointmentId && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  handleOpenWhatsApp(
+                    actionFeedback.appointmentId!,
+                    actionFeedback.whatsappUrl!,
+                    'confirmation'
+                  )
+                }
+                className="rounded-full h-8 px-3.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                {actionFeedback.whatsappSent
+                  ? 'Reenviar Confirmação no WhatsApp ✓'
+                  : 'Enviar Confirmação no WhatsApp'}
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              className="text-xs font-semibold underline underline-offset-4 hover:opacity-80 shrink-0"
+            >
+              Fechar
+            </button>
+          </div>
         </div>
+      )}
+
+      {/* 2-Hour Upcoming WhatsApp Reminders Queue (ADM & Professional only) */}
+      {!isReadOnly && dueReminders.length > 0 && (
+        <section
+          aria-label="Lembretes de WhatsApp para as próximas 2 horas"
+          className="rounded-2xl border border-pending-border bg-pending-bg/60 p-4 space-y-2.5"
+        >
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-pending-fg">
+            <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {dueReminders.length === 1
+                ? '1 lembrete pronto para enviar (próximas 2h)'
+                : `${dueReminders.length} lembretes prontos para enviar (próximas 2h)`}
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {dueReminders.map((app) => {
+              const reminderUrl = buildReminderWhatsAppUrl({
+                clientName: app.clientName,
+                clientPhone: app.clientPhone,
+                professionalName: app.professional.name,
+                serviceName: app.service.name,
+                date: app.date,
+                durationMinutes: app.durationMinutes,
+              });
+
+              return (
+                <div
+                  key={app.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-card border border-border"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-foreground truncate">
+                      {formatTimeSlot(app.date)} · {app.clientName}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground truncate">
+                      {app.service.name} com {app.professional.name} · {app.clientPhone}
+                    </div>
+                  </div>
+                  {reminderUrl && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => handleOpenWhatsApp(app.id, reminderUrl, 'reminder')}
+                      className="rounded-full h-8 px-3.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 self-start sm:self-center"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      Enviar lembrete no WhatsApp
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <div className="flex flex-col lg:flex-row gap-5 items-start">
@@ -2089,6 +2261,68 @@ export default function ScheduleDashboard({
                   </dd>
                 </div>
               </dl>
+
+              {/* WhatsApp 1-click Confirmation & 2h Reminder */}
+              {(() => {
+                const waPayload = {
+                  clientName: selectedApp.clientName,
+                  clientPhone: selectedApp.clientPhone,
+                  professionalName: selectedApp.professional.name,
+                  serviceName: selectedApp.service.name,
+                  date: selectedApp.date,
+                  durationMinutes: selectedApp.durationMinutes,
+                  recurrence: selectedApp.recurrence,
+                };
+                const confirmUrl = buildConfirmationWhatsAppUrl(waPayload);
+                const reminderUrl = buildReminderWhatsAppUrl(waPayload);
+
+                if (!confirmUrl && !reminderUrl) return null;
+
+                return (
+                  <div className="p-3.5 rounded-xl bg-secondary/40 border border-border space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-muted-foreground inline-flex items-center gap-1.5">
+                        <MessageCircle className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        WhatsApp da Cliente (grátis · 1 clique)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {confirmUrl && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selectedApp.confirmationSentAt ? 'secondary' : 'outline'}
+                          onClick={() =>
+                            handleOpenWhatsApp(selectedApp.id, confirmUrl, 'confirmation')
+                          }
+                          className="rounded-xl h-8 text-xs font-medium justify-center"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 mr-1.5 text-primary" aria-hidden="true" />
+                          {selectedApp.confirmationSentAt
+                            ? 'Confirmação enviada ✓'
+                            : 'Enviar Confirmação'}
+                        </Button>
+                      )}
+                      {reminderUrl && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selectedApp.reminderSentAt ? 'secondary' : 'outline'}
+                          onClick={() =>
+                            handleOpenWhatsApp(selectedApp.id, reminderUrl, 'reminder')
+                          }
+                          className="rounded-xl h-8 text-xs font-medium justify-center"
+                        >
+                          <Bell className="h-3.5 w-3.5 mr-1.5 text-primary" aria-hidden="true" />
+                          {selectedApp.reminderSentAt
+                            ? 'Lembrete 2h enviado ✓'
+                            : 'Enviar Lembrete 2h'}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Duration adjuster (15-min steps — works on mobile & desktop) */}
               {selectedApp.payoutStatus !== 'SETTLED' && (

@@ -23,6 +23,20 @@ function saoPauloMonthDate(monthsAgo: number, dayOfMonth: number, hours: number)
   return new Date(`${y}-${m}-${d}T${hh}:00:00-03:00`);
 }
 
+const DEPILATION_SERVICES = [
+  { name: 'Axilas', price: 45.0, durationMinutes: 30 },
+  { name: 'Buço', price: 26.0, durationMinutes: 15 },
+  { name: 'Nariz', price: 26.0, durationMinutes: 15 },
+  { name: 'Coxa', price: 56.0, durationMinutes: 30 },
+  { name: 'Perna Inteira', price: 79.0, durationMinutes: 45 },
+  { name: 'Meia Perna (do joelho para baixo)', price: 55.0, durationMinutes: 30 },
+  { name: 'Virilha Completa', price: 65.0, durationMinutes: 45 },
+  { name: 'Virilha Cavada', price: 59.0, durationMinutes: 30 },
+  { name: 'Virilha Simples', price: 54.0, durationMinutes: 30 },
+  { name: 'Perianal', price: 45.0, durationMinutes: 30 },
+  { name: 'Facial', price: 69.0, durationMinutes: 30 },
+] as const;
+
 async function main() {
   const ifEmpty = process.argv.includes('--if-empty');
   if (ifEmpty) {
@@ -60,6 +74,28 @@ async function main() {
         role: 'ADMIN',
       },
     });
+
+    // Non-destructive sync of official "Depilação Feminina com Cera Morna" price sheet
+    const existingServices = await prisma.service.findMany({
+      select: { id: true, name: true },
+    });
+    const existingByName = new Map(
+      existingServices.map((s) => [s.name.trim().toLowerCase(), s.id])
+    );
+    for (const dep of DEPILATION_SERVICES) {
+      if (!existingByName.has(dep.name.trim().toLowerCase())) {
+        await prisma.service.create({
+          data: {
+            name: dep.name,
+            category: 'DEPILATION',
+            durationMinutes: dep.durationMinutes,
+            description: 'Depilação Feminina com Cera Morna.',
+            price: dep.price,
+            active: true,
+          },
+        });
+      }
+    }
 
     const existingUsers = await prisma.user.count();
     if (existingUsers > 0) {
@@ -255,7 +291,7 @@ async function main() {
     },
   });
 
-  // SOMBRANCELHAS / DEPILAÇÃO
+  // SOMBRANCELHAS / DEPILAÇÃO (Cera Morna — tabela oficial)
   const designSobrancelhas = await prisma.service.create({
     data: {
       name: 'Design de Sobrancelhas',
@@ -265,6 +301,18 @@ async function main() {
       price: 50.0,
     },
   });
+
+  for (const dep of DEPILATION_SERVICES) {
+    await prisma.service.create({
+      data: {
+        name: dep.name,
+        category: 'DEPILATION',
+        durationMinutes: dep.durationMinutes,
+        description: 'Depilação Feminina com Cera Morna.',
+        price: dep.price,
+      },
+    });
+  }
 
   // CABELOS (valores a partir dos preços indicados)
   await prisma.service.create({

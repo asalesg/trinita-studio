@@ -1,6 +1,6 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
-import { getSession } from '@/features/auth/actions';
+import { getAdminUsers, getSession } from '@/features/auth/actions';
 import { getProfessionalsWithSummary } from '@/features/professionals/actions';
 import TeamDirectory from '@/features/professionals/components/TeamDirectory';
 
@@ -19,7 +19,10 @@ export default async function TeamPage() {
     redirect('/dashboard');
   }
 
-  const team = await getProfessionalsWithSummary();
+  const [team, adminUsers] = await Promise.all([
+    getProfessionalsWithSummary(),
+    getAdminUsers(),
+  ]);
 
-  return <TeamDirectory initialTeam={team} />;
+  return <TeamDirectory initialTeam={team} initialAdmins={adminUsers} />;
 }
