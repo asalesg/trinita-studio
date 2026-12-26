@@ -87,7 +87,7 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
     if (!googleConfigured) {
       setInfoNotice(
         portal === 'ADMIN'
-          ? 'Login com Google ainda está em modo demonstração. Quando ativarmos a integração do Google, somente os e-mails de Rô e Néia serão autorizados aqui. Por enquanto, use os botões de demonstração ou e-mail e senha.'
+          ? 'Login com Google ainda está em modo demonstração. Quando ativarmos a integração do Google, somente os e-mails de Rô, Néia e André (asalesg@gmail.com) serão autorizados aqui. Por enquanto, use os botões de demonstração ou e-mail e senha.'
           : 'Login com Google ainda está em modo demonstração. Quando ativarmos a integração do Google, cada funcionária entrará automaticamente usando o e-mail cadastrado no perfil dela em Equipe. Por enquanto, escolha uma funcionária no modo demonstração ou entre com e-mail e senha.'
       );
       return;
@@ -291,7 +291,7 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
                         ADM — Administração
                       </span>
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
-                        Somente Rô e Néia
+                        Rô, Néia e André (Validação)
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
@@ -306,10 +306,11 @@ export default function LoginPortal({ employees, googleConfigured }: LoginPortal
                 <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
                   Acesso rápido de demonstração
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
-                    { username: 'ro', label: 'Entrar como Rô (ADM)' },
-                    { username: 'neia', label: 'Entrar como Néia (ADM)' },
+                    { username: 'ro', label: 'Rô (ADM)' },
+                    { username: 'neia', label: 'Néia (ADM)' },
+                    { username: 'andre', label: 'André (ADM)' },
                   ].map((adm) => {
                     const isLoading = loadingUser === adm.username;
                     return (

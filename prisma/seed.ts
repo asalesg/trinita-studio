@@ -49,6 +49,18 @@ async function main() {
       }
     }
 
+    // Ensure André (asalesg@gmail.com) exists as ADMIN for visual validation & support
+    await prisma.user.upsert({
+      where: { username: 'andre' },
+      update: { email: 'asalesg@gmail.com', role: 'ADMIN', name: 'André' },
+      create: {
+        username: 'andre',
+        email: 'asalesg@gmail.com',
+        name: 'André',
+        role: 'ADMIN',
+      },
+    });
+
     const existingUsers = await prisma.user.count();
     if (existingUsers > 0) {
       console.log(`Banco já populado (${existingUsers} usuários). Backfill aplicado; pulando seed.`);
@@ -469,6 +481,7 @@ async function main() {
     data: [
       { username: 'ro', name: 'Rô', role: 'ADMIN' },
       { username: 'neia', name: 'Néia', role: 'ADMIN', professionalId: neia.id },
+      { username: 'andre', email: 'asalesg@gmail.com', name: 'André', role: 'ADMIN' },
       { username: 'admin', name: 'Rô', role: 'ADMIN' },
       { username: 'thais', name: 'Thais', role: 'PROFESSIONAL', professionalId: thais.id },
       { username: 'iram', name: 'Iram', role: 'PROFESSIONAL', professionalId: iram.id },

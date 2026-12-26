@@ -45,7 +45,7 @@ enum PayoutStatus {
 model User {
   id             String        @id @default(uuid())
   username       String        @unique
-  email          String?       @unique
+  email          String?
   passwordHash   String?
   name           String
   role           Role
@@ -53,6 +53,8 @@ model User {
   professionalId String?       @unique
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+
+  @@index([email])
 }
 
 model Professional {
