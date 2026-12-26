@@ -1,9 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { login, loginWithCredentials, logout, getSession } from './actions';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  enterVisitorMode,
+  loginDemoPersona,
+  loginWithCredentials,
+  logout,
+  getSession,
+} from './actions';
 import { hashPassword } from '@/lib/password';
 import { db } from '@/lib/db';
 
-// Mock cookies store
 const cookieStore = new Map<string, any>();
 
 vi.mock('next/headers', () => {
@@ -13,7 +18,7 @@ vi.mock('next/headers', () => {
         const val = cookieStore.get(key);
         return val ? { value: val } : undefined;
       },
-      set: (key: string, value: string, options: any) => {
+      set: (key: string, value: string) => {
         cookieStore.set(key, value);
       },
       delete: (key: string) => {
@@ -24,45 +29,82 @@ vi.mock('next/headers', () => {
 });
 
 describe('Auth Slices Server Actions', () => {
+  const originalDisableDemo = process.env.DISABLE_DEMO_LOGIN;
+
   beforeEach(() => {
     cookieStore.clear();
+    delete process.env.DISABLE_DEMO_LOGIN;
     vi.restoreAllMocks();
   });
 
-  it('should authenticate user and set session cookie on login', async () => {
+  afterEach(() => {
+    if (originalDisableDemo === undefined) {
+      delete process.env.DISABLE_DEMO_LOGIN;
+    } else {
+      process.env.DISABLE_DEMO_LOGIN = originalDisableDemo;
+    }
+  });
+
+  it('should allow whitelisted test persona (ro) during test phase and sign session cookie', async () => {
     const mockUser = {
-      id: 'usr-1',
-      username: 'admin',
-      name: 'Administrador Geral',
+      id: 'usr-ro',
+      username: 'ro',
+      name: 'Rô',
       role: 'ADMIN',
       professionalId: null,
     };
 
     vi.spyOn(db.user, 'findUnique').mockResolvedValue(mockUser as any);
 
-    const res = await login('admin');
+    const res = await loginDemoPersona('ro');
     expect(res.success).toBe(true);
-    expect(res.user?.username).toBe('admin');
+    expect(res.user?.username).toBe('ro');
     expect(cookieStore.has('session')).toBe(true);
     expect(cookieStore.get('session')).toContain('.');
     const session = await getSession();
     expect(session).toEqual(res.user);
   });
 
-  it('should return error for invalid user on login', async () => {
-    vi.spyOn(db.user, 'findUnique').mockResolvedValue(null);
+  it('should strictly reject non-whitelisted usernames in loginDemoPersona (no arbitrary impersonation)', async () => {
+    const findSpy = vi.spyOn(db.user, 'findUnique');
 
-    const res = await login('unknown');
-    expect(res.success).toBe(false);
-    expect(res.error).toBe('Usuário não encontrado');
+    const resNeia = await loginDemoPersona('neia' as any);
+    expect(resNeia.success).toBe(false);
+    expect(resNeia.error).toContain('não permitido');
+
+    const resAndre = await loginDemoPersona('andre' as any);
+    expect(resAndre.success).toBe(false);
+
+    expect(findSpy).not.toHaveBeenCalled();
     expect(cookieStore.has('session')).toBe(false);
+  });
+
+  it('should disable demo login completely when DISABLE_DEMO_LOGIN=true', async () => {
+    process.env.DISABLE_DEMO_LOGIN = 'true';
+    const res = await loginDemoPersona('ro');
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('desativados');
+  });
+
+  it('should allow public read-only enterVisitorMode only for CUSTOMER account', async () => {
+    vi.spyOn(db.user, 'findUnique').mockResolvedValue({
+      id: 'usr-vis',
+      username: 'cliente',
+      name: 'Visitante',
+      role: 'CUSTOMER',
+      professionalId: null,
+    } as any);
+
+    const res = await enterVisitorMode();
+    expect(res.success).toBe(true);
+    expect(res.user?.role).toBe('CUSTOMER');
   });
 
   it('should reject tampered or unsigned session cookie in getSession', async () => {
     const sessionData = {
       id: 'usr-1',
-      username: 'admin',
-      name: 'Administrador Geral',
+      username: 'ro',
+      name: 'Rô',
       role: 'ADMIN',
       professionalId: null,
     };
@@ -81,13 +123,13 @@ describe('Auth Slices Server Actions', () => {
     vi.spyOn(db.user, 'findUnique').mockResolvedValue({
       id: 'usr-thais',
       username: 'thais',
-      name: 'Thais Almeida',
+      name: 'Thais',
       role: 'PROFESSIONAL',
       professionalId: 'p1',
       professional: { id: 'p1', active: false },
     } as any);
 
-    const res = await login('thais');
+    const res = await loginDemoPersona('thais');
     expect(res.success).toBe(false);
     expect(res.error).toContain('arquivado');
     expect(cookieStore.has('session')).toBe(false);

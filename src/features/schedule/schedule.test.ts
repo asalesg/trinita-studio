@@ -140,6 +140,26 @@ describe('Schedule Slice Server Actions', () => {
       expect(res.error).toContain('Clientes possuem apenas permissão de visualização');
     });
 
+    it('should prevent PROFESSIONAL from booking on another professional calendar', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-thais',
+      });
+
+      const res = await createAppointment({
+        dateIso: '2026-05-30T10:00:00-03:00',
+        clientName: 'Alice',
+        clientPhone: '(11) 99999-1111',
+        professionalId: 'prof-iram',
+        serviceId: 's1',
+      });
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('sua própria agenda');
+    });
+
     it('should check for conflicts before saving', async () => {
       vi.mocked(auth.getSession).mockResolvedValue({
         id: 'usr-admin',
@@ -339,6 +359,26 @@ describe('Schedule Slice Server Actions', () => {
 
       const res = await deleteAppointment('app-1');
       expect(res.success).toBe(true);
+    });
+
+    it('should block deleting an appointment whose payout was already SETTLED', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      vi.spyOn(db.appointment, 'findUnique').mockResolvedValue({
+        id: 'app-settled',
+        professionalId: 'prof-thais',
+        payoutStatus: 'SETTLED',
+      } as any);
+
+      const res = await deleteAppointment('app-settled');
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('já teve o repasse fechado e pago');
     });
   });
 

@@ -342,6 +342,8 @@ export async function getUnsettledAppointments(professionalId: string) {
   }
 }
 
+const ALLOWED_PAYMENT_METHODS = new Set(['PIX', 'CASH', 'DEBIT_CARD', 'CREDIT_CARD']);
+
 export async function settlePayout(
   settlements: { id: string; pricePaid: number }[],
   paymentMethod: string
@@ -354,6 +356,21 @@ export async function settlePayout(
 
     if (settlements.length === 0) {
       return { success: false, error: 'Selecione ao menos um atendimento para liquidar.' };
+    }
+
+    if (!ALLOWED_PAYMENT_METHODS.has(paymentMethod)) {
+      return { success: false, error: 'Forma de pagamento inválida.' };
+    }
+
+    if (
+      settlements.some(
+        (s) => typeof s.pricePaid !== 'number' || !Number.isFinite(s.pricePaid) || s.pricePaid <= 0
+      )
+    ) {
+      return {
+        success: false,
+        error: 'Todos os atendimentos liquidados devem ter um valor válido maior que zero.',
+      };
     }
 
     const paidAt = new Date();
@@ -379,7 +396,7 @@ export async function settlePayout(
 
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/billing');
-    revalidatePath('/dashboard/team');
+    revalidatePath('/dashboard/team', 'layout');
     return { success: true };
   } catch (error) {
     console.error('Error settling payout:', error);
@@ -405,7 +422,7 @@ export async function reopenPayout(appointmentId: string) {
 
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/billing');
-    revalidatePath('/dashboard/team');
+    revalidatePath('/dashboard/team', 'layout');
     return { success: true };
   } catch (error) {
     console.error('Error reopening payout:', error);

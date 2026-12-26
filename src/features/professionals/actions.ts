@@ -216,6 +216,18 @@ export async function createProfessional(
       return { success: false, error: 'A senha de acesso deve ter pelo menos 4 caracteres.' };
     }
 
+    if (normalizedEmail) {
+      const existingEmailUser = await db.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+      });
+      if (existingEmailUser) {
+        return {
+          success: false,
+          error: 'Este e-mail já está vinculado a outro usuário no sistema.',
+        };
+      }
+    }
+
     const newProfessional = await db.professional.create({
       data: {
         name: name.trim(),
@@ -293,6 +305,21 @@ export async function updateProfessional(
 
     if (rawPassword && rawPassword.length < 4) {
       return { success: false, error: 'A senha de acesso deve ter pelo menos 4 caracteres.' };
+    }
+
+    if (normalizedEmail) {
+      const existingEmailUser = await db.user.findFirst({
+        where: {
+          email: { equals: normalizedEmail, mode: 'insensitive' },
+          NOT: { professionalId: id },
+        },
+      });
+      if (existingEmailUser) {
+        return {
+          success: false,
+          error: 'Este e-mail já está vinculado a outro usuário no sistema.',
+        };
+      }
     }
 
     const updated = await db.professional.update({

@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
 import { verifyPassword } from '@/lib/password';
-import { ProfessionalType, Role } from '@prisma/client';
+import { Role } from '@prisma/client';
 
 export interface UserSession {
   id: string;
@@ -14,14 +14,9 @@ export interface UserSession {
   professionalId: string | null;
 }
 
-export interface LoginEmployeeOption {
-  username: string;
-  name: string;
-  type: ProfessionalType;
-  specialties: ProfessionalType[];
-  hasEmail: boolean;
-}
+export type DemoPersona = 'ro' | 'thais' | 'cliente';
 
+const ALLOWED_DEMO_PERSONAS = new Set<string>(['ro', 'thais', 'cliente']);
 const SESSION_COOKIE = 'session';
 
 function getSessionSecret(): string {
@@ -69,15 +64,64 @@ async function persistSessionCookie(sessionData: UserSession) {
   });
 }
 
-export async function login(username: string) {
+/**
+ * Public read-only visitor session (WhatsApp Status / Instagram consulta de horários).
+ * Never grants write permissions or access to client personal data.
+ */
+export async function enterVisitorMode() {
   try {
+    const visitor = await db.user.findUnique({
+      where: { username: 'cliente' },
+    });
+
+    if (!visitor || visitor.role !== 'CUSTOMER') {
+      return { success: false, error: 'Modo visitante indisponível no momento.' };
+    }
+
+    const sessionData: UserSession = {
+      id: visitor.id,
+      username: visitor.username,
+      name: visitor.name,
+      role: 'CUSTOMER',
+      professionalId: null,
+    };
+
+    await persistSessionCookie(sessionData);
+    return { success: true, user: sessionData };
+  } catch (error) {
+    console.error('Error entering visitor mode:', error);
+    return { success: false, error: 'Erro interno do servidor' };
+  }
+}
+
+/**
+ * Explicitly restricted test/validation personas ('ro', 'thais', 'cliente') while the app
+ * is in testing & validation phase. Rejects any other username and can be disabled via
+ * DISABLE_DEMO_LOGIN=true once Google OAuth / production passwords go live.
+ */
+export async function loginDemoPersona(persona: DemoPersona) {
+  try {
+    if (process.env.DISABLE_DEMO_LOGIN === 'true') {
+      return {
+        success: false,
+        error: 'Os acessos rápidos de teste foram desativados. Entre com seu e-mail e senha.',
+      };
+    }
+
+    if (!ALLOWED_DEMO_PERSONAS.has(persona)) {
+      return {
+        success: false,
+        error: 'Perfil não permitido para acesso de demonstração. Utilize e-mail e senha.',
+      };
+    }
+
     const user = await db.user.findUnique({
-      where: { username },
+      where: { username: persona },
       include: { professional: true },
     });
 
     if (!user) {
-      return { success: false, error: 'Usuário não encontrado' };
+      return { success: false, error: 'Usuário de teste não encontrado' };
     }
 
     if (user.role === 'PROFESSIONAL' && user.professional && !user.professional.active) {
@@ -98,7 +142,7 @@ export async function login(username: string) {
     await persistSessionCookie(sessionData);
     return { success: true, user: sessionData };
   } catch (error) {
-    console.error('Error logging in:', error);
+    console.error('Error logging into demo persona:', error);
     return { success: false, error: 'Erro interno do servidor' };
   }
 }
@@ -133,7 +177,7 @@ export async function loginWithCredentials(input: {
       return {
         success: false,
         error:
-          'E-mail não autorizado. Peça à Rô ou Néia para cadastrar este e-mail no seu perfil em Equipe.',
+          'E-mail não autorizado. Peça à administração para cadastrar este e-mail no seu perfil em Equipe.',
       };
     }
 
@@ -163,7 +207,7 @@ export async function loginWithCredentials(input: {
       return {
         success: false,
         error:
-          'Senha ainda não cadastrada para este e-mail. Peça à Rô ou Néia para definir uma senha no seu perfil ou entre com Google quando ativado.',
+          'Este e-mail ainda não possui senha cadastrada no sistema. Defina uma senha no perfil em Equipe ou utilize a área de Testes e Validação abaixo.',
       };
     }
 
@@ -184,41 +228,6 @@ export async function loginWithCredentials(input: {
   } catch (error) {
     console.error('Error logging in with credentials:', error);
     return { success: false, error: 'Erro interno ao validar suas credenciais.' };
-  }
-}
-
-export async function getLoginEmployeeOptions(): Promise<LoginEmployeeOption[]> {
-  try {
-    const professionals = await db.professional.findMany({
-      where: { active: true },
-      select: {
-        name: true,
-        type: true,
-        specialties: true,
-        email: true,
-        user: {
-          select: {
-            username: true,
-            role: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: [{ type: 'asc' }, { name: 'asc' }],
-    });
-
-    return professionals
-      .filter((p) => p.user && p.user.role === 'PROFESSIONAL')
-      .map((p) => ({
-        username: p.user!.username,
-        name: p.name,
-        type: p.type,
-        specialties: p.specialties && p.specialties.length > 0 ? p.specialties : [p.type],
-        hasEmail: Boolean(p.email || p.user?.email),
-      }));
-  } catch (error) {
-    console.error('Error loading login employee options:', error);
-    return [];
   }
 }
 

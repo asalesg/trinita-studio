@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { login } from '@/features/auth/actions';
+import { enterVisitorMode } from '@/features/auth/actions';
 
 export async function GET(request: NextRequest) {
-  await login('cliente');
+  await enterVisitorMode();
   return NextResponse.redirect(new URL('/dashboard', request.url));
 }

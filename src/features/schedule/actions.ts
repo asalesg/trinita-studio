@@ -249,6 +249,13 @@ export async function createAppointment(formData: {
       recurrence = 'NONE',
     } = formData;
 
+    if (session.role === 'PROFESSIONAL' && professionalId !== session.professionalId) {
+      return {
+        success: false,
+        error: 'Você só pode registrar agendamentos na sua própria agenda.',
+      };
+    }
+
     if (!clientName.trim() || !clientPhone.trim()) {
       return { success: false, error: 'Nome e telefone do cliente são obrigatórios.' };
     }
@@ -271,8 +278,8 @@ export async function createAppointment(formData: {
       where: { id: serviceId },
     });
 
-    if (!service) {
-      return { success: false, error: 'Serviço não encontrado.' };
+    if (!service || service.active === false) {
+      return { success: false, error: 'Serviço não encontrado ou arquivado.' };
     }
 
     const durationMinutes = normalizeDuration(
@@ -432,13 +439,24 @@ export async function deleteAppointment(id: string) {
       return { success: false, error: 'Clientes não podem excluir agendamentos.' };
     }
 
-    if (session.role === 'PROFESSIONAL') {
-      const appointment = await db.appointment.findUnique({
-        where: { id },
-      });
-      if (appointment?.professionalId !== session.professionalId) {
-        return { success: false, error: 'Você só pode gerenciar os seus próprios agendamentos.' };
-      }
+    const appointment = await db.appointment.findUnique({
+      where: { id },
+    });
+
+    if (!appointment) {
+      return { success: false, error: 'Agendamento não encontrado.' };
+    }
+
+    if (session.role === 'PROFESSIONAL' && appointment.professionalId !== session.professionalId) {
+      return { success: false, error: 'Você só pode gerenciar os seus próprios agendamentos.' };
+    }
+
+    if (appointment.payoutStatus === 'SETTLED') {
+      return {
+        success: false,
+        error:
+          'Este atendimento já teve o repasse fechado e pago. Reabra o repasse no Financeiro antes de cancelar.',
+      };
     }
 
     await db.appointment.delete({
@@ -460,12 +478,28 @@ export async function confirmAppointmentOccurrence(id: string, status: Appointme
       return { success: false, error: 'Não autorizado.' };
     }
 
-    if (session.role === 'PROFESSIONAL') {
+    if (session.role === 'PROFESSIONAL' || status === 'PENDING') {
       const appointment = await db.appointment.findUnique({
         where: { id },
       });
-      if (appointment?.professionalId !== session.professionalId) {
+
+      if (!appointment) {
+        return { success: false, error: 'Agendamento não encontrado.' };
+      }
+
+      if (
+        session.role === 'PROFESSIONAL' &&
+        appointment.professionalId !== session.professionalId
+      ) {
         return { success: false, error: 'Você só pode confirmar os seus próprios atendimentos.' };
+      }
+
+      if (status === 'PENDING' && appointment.payoutStatus === 'SETTLED') {
+        return {
+          success: false,
+          error:
+            'Este atendimento já teve o repasse fechado e pago. Reabra o repasse no Financeiro antes de voltar para pendente.',
+        };
       }
     }
 

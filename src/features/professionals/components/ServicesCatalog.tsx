@@ -179,7 +179,7 @@ export default function ServicesCatalog({
     e.preventDefault();
     setFormError(null);
 
-    const parsedPrice = parseFloat(price);
+    const parsedPrice = parseFloat(price.replace(',', '.'));
     const parsedDuration = parseInt(durationMinutes, 10) || 45;
 
     if (!name.trim()) {

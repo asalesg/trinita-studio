@@ -396,6 +396,16 @@ export default function ScheduleDashboard({
     [selectedBookingProf, selectedBookingProfSpecialties, activeServices]
   );
 
+  const maxBookingDurationForSlot = useMemo(
+    () => Math.max(15, 23 * 60 + 45 - slotToMinutes(selectedSlot)),
+    [selectedSlot]
+  );
+
+  const validDurationOptions = useMemo(() => {
+    const filtered = DURATION_OPTIONS.filter((mins) => mins <= maxBookingDurationForSlot);
+    return filtered.length > 0 ? filtered : [15];
+  }, [maxBookingDurationForSlot]);
+
   const bookingEndTime = useMemo(
     () => minutesToSlot(slotToMinutes(selectedSlot) + bookingDuration),
     [selectedSlot, bookingDuration]
@@ -410,12 +420,13 @@ export default function ScheduleDashboard({
   }, [isReadOnly]);
 
   const openBookingModal = (slot: string, profId: string) => {
-    const targetProfId = profId || displayedProfessionals[0]?.id || '';
+    const targetProfId = profId || displayedProfessionals[0]?.id || roleProfessionals[0]?.id || '';
     const defaultService = pickDefaultServiceForProf(targetProfId);
+    const maxForSlot = Math.max(15, 23 * 60 + 45 - slotToMinutes(slot));
     setSelectedSlot(slot);
     setSelectedProfId(targetProfId);
     setSelectedServiceId(defaultService?.id || '');
-    setBookingDuration(snapDuration15(defaultService?.durationMinutes ?? 30));
+    setBookingDuration(Math.min(maxForSlot, snapDuration15(defaultService?.durationMinutes ?? 30)));
     setRecurrence('NONE');
     setClientName('');
     setClientPhone('');
@@ -1597,7 +1608,15 @@ export default function ScheduleDashboard({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="slotSelect">Início</Label>
-                  <Select value={selectedSlot} onValueChange={(val) => val && setSelectedSlot(val)}>
+                  <Select
+                    value={selectedSlot}
+                    onValueChange={(val) => {
+                      if (!val) return;
+                      setSelectedSlot(val);
+                      const maxForNext = Math.max(15, 23 * 60 + 45 - slotToMinutes(val));
+                      setBookingDuration((prev) => Math.min(prev, maxForNext));
+                    }}
+                  >
                     <SelectTrigger id="slotSelect" className="w-full tabular-nums">
                       <SelectValue placeholder="Início" />
                     </SelectTrigger>
@@ -1623,7 +1642,7 @@ export default function ScheduleDashboard({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {DURATION_OPTIONS.map((mins) => {
+                      {validDurationOptions.map((mins) => {
                         const endStr = minutesToSlot(slotToMinutes(selectedSlot) + mins);
                         return (
                           <SelectItem key={mins} value={String(mins)}>
@@ -1639,7 +1658,7 @@ export default function ScheduleDashboard({
               {/* Quick 15-min / standard duration pills */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-muted-foreground mr-0.5">Duração rápida:</span>
-                {QUICK_DURATION_PRESETS.map((mins) => {
+                {QUICK_DURATION_PRESETS.filter((mins) => mins <= maxBookingDurationForSlot).map((mins) => {
                   const active = bookingDuration === mins;
                   return (
                     <button

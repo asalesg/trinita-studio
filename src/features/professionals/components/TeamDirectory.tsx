@@ -206,7 +206,7 @@ export default function TeamDirectory({ initialTeam }: TeamDirectoryProps) {
       return;
     }
 
-    const pct = parseFloat(commissionPct);
+    const pct = parseFloat(commissionPct.replace(',', '.'));
     const rate = !isNaN(pct) && pct > 0 && pct <= 100 ? pct / 100 : 0.6;
 
     setSaving(true);

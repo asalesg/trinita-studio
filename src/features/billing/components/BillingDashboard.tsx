@@ -213,7 +213,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
     unsettledApps.forEach((app) => {
       if (!selectedAppIds[app.id]) return;
       selectedCount += 1;
-      const price = parseFloat(editedPrices[app.id] || '0') || 0;
+      const price = parseFloat((editedPrices[app.id] || '0').replace(',', '.')) || 0;
       const itemRate = app.professional?.commissionRate ?? fallbackRate;
       grossTotal += price;
       commissionTotal += price * itemRate;
@@ -239,7 +239,7 @@ export default function BillingDashboard({ session, professionals }: BillingDash
 
     const settlements = chosenApps.map((app) => ({
       id: app.id,
-      pricePaid: parseFloat(editedPrices[app.id] || '0') || 0,
+      pricePaid: parseFloat((editedPrices[app.id] || '0').replace(',', '.')) || 0,
     }));
 
     if (settlements.some((s) => s.pricePaid <= 0)) {

@@ -2,7 +2,12 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { login, loginWithCredentials } from '@/features/auth/actions';
+import {
+  DemoPersona,
+  enterVisitorMode,
+  loginDemoPersona,
+  loginWithCredentials,
+} from '@/features/auth/actions';
 import {
   ShieldCheck,
   Users,
@@ -12,18 +17,18 @@ import {
   Loader2,
   Mail,
   Lock,
-  ChevronDown,
   ChevronUp,
-  Info,
   MessageCircle,
+  FlaskConical,
 } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 interface LoginPortalProps {
-  demoEmployeeUsername: string;
+  demoModeEnabled: boolean;
   googleConfigured: boolean;
 }
 
@@ -51,49 +56,56 @@ function GoogleIcon({ className }: { className?: string }) {
 }
 
 export default function LoginPortal({
-  demoEmployeeUsername,
+  demoModeEnabled,
   googleConfigured,
 }: LoginPortalProps) {
   const router = useRouter();
-  const [loadingPortal, setLoadingPortal] = useState<'ADMIN' | 'PROFESSIONAL' | 'CUSTOMER' | null>(
-    null
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [infoNotice, setInfoNotice] = useState<string | null>(null);
-
   const [openAuthPanel, setOpenAuthPanel] = useState<'ADMIN' | 'PROFESSIONAL' | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submittingCreds, setSubmittingCreds] = useState(false);
 
-  const handlePortalDemoEntry = async (
-    portal: 'ADMIN' | 'PROFESSIONAL' | 'CUSTOMER',
-    username: string
-  ) => {
-    setLoadingPortal(portal);
+  const [visitorLoading, setVisitorLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState<DemoPersona | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const isAnyBusy = submittingCreds || visitorLoading || demoLoading !== null;
+
+  const togglePortalForm = (portal: 'ADMIN' | 'PROFESSIONAL') => {
     setError(null);
-    setInfoNotice(null);
-    const result = await login(username);
+    setOpenAuthPanel((prev) => {
+      const next = prev === portal ? null : portal;
+      if (next !== prev) {
+        setPassword('');
+      }
+      return next;
+    });
+  };
+
+  const handleVisitorClick = async () => {
+    setVisitorLoading(true);
+    setError(null);
+    const result = await enterVisitorMode();
     if (result.success) {
       router.push('/dashboard');
       router.refresh();
     } else {
-      setError(result.error || 'Não foi possível entrar. Tente novamente.');
-      setLoadingPortal(null);
+      setError(result.error || 'Não foi possível abrir os horários disponíveis.');
+      setVisitorLoading(false);
     }
   };
 
-  const handleGoogleClick = (portal: 'ADMIN' | 'PROFESSIONAL') => {
+  const handleDemoClick = async (persona: DemoPersona) => {
+    setDemoLoading(persona);
     setError(null);
-    if (!googleConfigured) {
-      setInfoNotice(
-        portal === 'ADMIN'
-          ? 'Login com Google pronto para ativação. Somente e-mails com permissão de ADM poderão entrar aqui. Por enquanto, use o botão Entrar como ADM ou e-mail e senha.'
-          : 'Login com Google pronto para ativação. Cada funcionária entrará automaticamente usando o e-mail cadastrado no perfil dela em Equipe. Por enquanto, use o botão Entrar como Funcionária ou e-mail e senha.'
-      );
-      return;
+    const result = await loginDemoPersona(persona);
+    if (result.success) {
+      router.push('/dashboard');
+      router.refresh();
+    } else {
+      setError(result.error || 'Não foi possível abrir o perfil de teste.');
+      setDemoLoading(null);
     }
-    setInfoNotice('Redirecionando para autenticação Google…');
   };
 
   const handleCredentialsSubmit = async (
@@ -102,7 +114,6 @@ export default function LoginPortal({
   ) => {
     e.preventDefault();
     setError(null);
-    setInfoNotice(null);
     setSubmittingCreds(true);
     const res = await loginWithCredentials({ email, password, portal });
     setSubmittingCreds(false);
@@ -115,28 +126,35 @@ export default function LoginPortal({
     }
   };
 
-  const toggleAuthPanel = (portal: 'ADMIN' | 'PROFESSIONAL') => {
-    setError(null);
-    setInfoNotice(null);
-    setOpenAuthPanel((prev) => (prev === portal ? null : portal));
-  };
-
-  const renderAuthDrawer = (portal: 'ADMIN' | 'PROFESSIONAL') => (
-    <div className="pt-3 mt-3 border-t border-border space-y-3">
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => handleGoogleClick(portal)}
-        className="w-full rounded-xl h-10 bg-background hover:bg-secondary/70 border-border font-medium text-sm gap-2.5"
-      >
-        <GoogleIcon className="h-4 w-4 shrink-0" />
-        Continuar com Google
-      </Button>
+  const renderCredentialsForm = (portal: 'ADMIN' | 'PROFESSIONAL') => (
+    <div className="pt-3.5 mt-3.5 border-t border-border space-y-3">
+      <div className="space-y-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!googleConfigured}
+          className="w-full rounded-xl h-10 bg-background border-border font-medium text-xs sm:text-sm gap-2.5 disabled:opacity-65"
+        >
+          <GoogleIcon className="h-4 w-4 shrink-0" />
+          <span>Continuar com Google</span>
+          {!googleConfigured && (
+            <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-semibold">
+              Em breve
+            </span>
+          )}
+        </Button>
+        {!googleConfigured && (
+          <p className="text-[11px] text-muted-foreground leading-snug">
+            O login com Google será ativado após a validação final. Entre com e-mail e senha
+            cadastrados ou utilize os botões de teste no final da página.
+          </p>
+        )}
+      </div>
 
       <div className="relative flex items-center py-0.5">
         <div className="flex-grow border-t border-border" />
         <span className="shrink mx-3 text-[11px] uppercase tracking-wider text-muted-foreground">
-          ou e-mail e senha
+          e-mail e senha
         </span>
         <div className="flex-grow border-t border-border" />
       </div>
@@ -145,7 +163,7 @@ export default function LoginPortal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="space-y-1">
             <Label htmlFor={`email-${portal}`} className="text-xs">
-              E-mail cadastrado
+              E-mail autorizado
             </Label>
             <div className="relative">
               <Mail
@@ -160,6 +178,7 @@ export default function LoginPortal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="pl-8.5 h-9 text-sm"
+                required
               />
             </div>
           </div>
@@ -181,6 +200,7 @@ export default function LoginPortal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="pl-8.5 h-9 text-sm"
+                required
               />
             </div>
           </div>
@@ -188,10 +208,19 @@ export default function LoginPortal({
 
         <Button
           type="submit"
-          disabled={submittingCreds}
+          disabled={isAnyBusy}
           className="w-full rounded-xl h-9 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold"
         >
-          {submittingCreds ? 'Verificando…' : 'Entrar com e-mail e senha'}
+          {submittingCreds ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Autenticando…
+            </>
+          ) : portal === 'ADMIN' ? (
+            'Confirmar login ADM'
+          ) : (
+            'Confirmar login Funcionária'
+          )}
         </Button>
       </form>
     </div>
@@ -220,37 +249,37 @@ export default function LoginPortal({
             Agenda calma, equipe e repasses sob controle.
           </h1>
           <p className="text-sm sm:text-base text-primary-foreground/80 leading-relaxed">
-            Acesso separado para administração, funcionárias cadastradas e clientes que consultam
-            horários livres pelo WhatsApp ou Instagram.
+            Acesso autenticado para administração e funcionárias cadastradas, e consulta pública
+            somente leitura para clientes que vêm pelo WhatsApp ou Instagram.
           </p>
         </div>
 
         <dl className="grid grid-cols-2 gap-6 pt-6 border-t border-primary-foreground/15 text-sm">
           <div>
-            <dt className="text-primary-foreground/65 text-xs">Controle de acesso</dt>
-            <dd className="font-semibold mt-1">Google ou E-mail e Senha</dd>
+            <dt className="text-primary-foreground/65 text-xs">Equipe &amp; ADM</dt>
+            <dd className="font-semibold mt-1">Login por E-mail (Google em breve)</dd>
           </div>
           <div>
-            <dt className="text-primary-foreground/65 text-xs">Consulta pública</dt>
+            <dt className="text-primary-foreground/65 text-xs">Visitantes</dt>
             <dd className="font-semibold mt-1">Somente leitura (sem agendar)</dd>
           </div>
         </dl>
       </section>
 
-      {/* Right clean 3-button portal */}
-      <main className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-14">
+      {/* Right clean 3-portal login + explicit test/validation block */}
+      <main className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-12">
         <div className="hidden lg:flex justify-end">
           <ThemeToggle />
         </div>
 
-        <div className="w-full max-w-xl mx-auto my-auto py-4 space-y-5">
+        <div className="w-full max-w-xl mx-auto my-auto py-3 space-y-5">
           <div className="space-y-1.5">
             <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-[-0.02em] text-foreground">
               Como deseja entrar?
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Selecione o seu tipo de acesso abaixo. O acesso da equipe é liberado pelo e-mail
-              cadastrado no perfil de cada profissional.
+              Escolha o seu perfil de acesso. Funcionárias entram com o mesmo e-mail cadastrado em
+              seu perfil no sistema.
             </p>
           </div>
 
@@ -264,64 +293,45 @@ export default function LoginPortal({
             </div>
           )}
 
-          {infoNotice && (
+          <div className="space-y-3">
+            {/* 1. ADM (Requires authentication — never auto-logs in!) */}
             <div
-              role="status"
-              aria-live="polite"
-              className="p-3.5 rounded-xl bg-secondary border border-border text-foreground text-xs leading-relaxed flex items-start gap-2.5"
+              className={cn(
+                'rounded-2xl border bg-card p-4 sm:p-5 transition-colors',
+                openAuthPanel === 'ADMIN' ? 'border-primary/50 shadow-2xs' : 'border-border'
+              )}
             >
-              <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{infoNotice}</span>
-            </div>
-          )}
-
-          <div className="space-y-3.5">
-            {/* 1. ADM */}
-            <div className="rounded-2xl border border-border bg-card p-5 space-y-3.5">
-              <div className="flex items-start gap-3.5">
-                <span className="w-10 h-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-base text-foreground">
-                      Administração (ADM)
-                    </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
-                      Acesso restrito
-                    </span>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-base text-foreground">
+                        Administração (ADM)
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
+                        Requer login
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Agenda geral, catálogo de serviços, equipe, porcentagens e fechamento semanal.
+                    </p>
                   </div>
-                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                    Gestão completa da agenda, catálogo de serviços, equipe, repasses e fechamento
-                    semanal.
-                  </p>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => toggleAuthPanel('ADMIN')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4"
-                >
-                  {openAuthPanel === 'ADMIN' ? (
-                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  Google ou E-mail e Senha
-                </button>
 
                 <Button
                   type="button"
-                  onClick={() => handlePortalDemoEntry('ADMIN', 'ro')}
-                  disabled={loadingPortal !== null}
-                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5 h-9 text-xs font-semibold"
+                  variant={openAuthPanel === 'ADMIN' ? 'secondary' : 'default'}
+                  onClick={() => togglePortalForm('ADMIN')}
+                  aria-expanded={openAuthPanel === 'ADMIN'}
+                  className="rounded-full px-4 h-9 text-xs font-semibold shrink-0 self-end sm:self-center"
                 >
-                  {loadingPortal === 'ADMIN' ? (
+                  {openAuthPanel === 'ADMIN' ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
-                      Entrando…
+                      Fechar
+                      <ChevronUp className="h-3.5 w-3.5 ml-1.5" aria-hidden="true" />
                     </>
                   ) : (
                     <>
@@ -332,56 +342,47 @@ export default function LoginPortal({
                 </Button>
               </div>
 
-              {openAuthPanel === 'ADMIN' && renderAuthDrawer('ADMIN')}
+              {openAuthPanel === 'ADMIN' && renderCredentialsForm('ADMIN')}
             </div>
 
-            {/* 2. FUNCIONÁRIAS */}
-            <div className="rounded-2xl border border-border bg-card p-5 space-y-3.5">
-              <div className="flex items-start gap-3.5">
-                <span className="w-10 h-10 rounded-xl bg-secondary text-primary flex items-center justify-center shrink-0">
-                  <Users className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-base text-foreground">
-                      Funcionárias
-                    </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
-                      Equipe cadastrada
-                    </span>
+            {/* 2. FUNCIONÁRIAS (Requires authentication — never auto-logs in!) */}
+            <div
+              className={cn(
+                'rounded-2xl border bg-card p-4 sm:p-5 transition-colors',
+                openAuthPanel === 'PROFESSIONAL' ? 'border-primary/50 shadow-2xs' : 'border-border'
+              )}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-secondary text-primary flex items-center justify-center shrink-0">
+                    <Users className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-base text-foreground">
+                        Funcionárias
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground font-medium">
+                        Requer login
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Agenda individual, repasses e demonstrativo anual de IR de cada profissional.
+                    </p>
                   </div>
-                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                    Acesso individual para todas as profissionais cadastradas visualizarem sua
-                    agenda, seus repasses e seu extrato anual para IR.
-                  </p>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => toggleAuthPanel('PROFESSIONAL')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline underline-offset-4"
-                >
-                  {openAuthPanel === 'PROFESSIONAL' ? (
-                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  Google ou E-mail e Senha
-                </button>
 
                 <Button
                   type="button"
-                  variant="outline"
-                  onClick={() => handlePortalDemoEntry('PROFESSIONAL', demoEmployeeUsername)}
-                  disabled={loadingPortal !== null}
-                  className="rounded-full border-border bg-secondary/50 hover:bg-primary hover:text-primary-foreground hover:border-primary px-5 h-9 text-xs font-semibold"
+                  variant={openAuthPanel === 'PROFESSIONAL' ? 'secondary' : 'outline'}
+                  onClick={() => togglePortalForm('PROFESSIONAL')}
+                  aria-expanded={openAuthPanel === 'PROFESSIONAL'}
+                  className="rounded-full px-4 h-9 text-xs font-semibold shrink-0 self-end sm:self-center"
                 >
-                  {loadingPortal === 'PROFESSIONAL' ? (
+                  {openAuthPanel === 'PROFESSIONAL' ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
-                      Entrando…
+                      Fechar
+                      <ChevronUp className="h-3.5 w-3.5 ml-1.5" aria-hidden="true" />
                     </>
                   ) : (
                     <>
@@ -392,63 +393,139 @@ export default function LoginPortal({
                 </Button>
               </div>
 
-              {openAuthPanel === 'PROFESSIONAL' && renderAuthDrawer('PROFESSIONAL')}
+              {openAuthPanel === 'PROFESSIONAL' && renderCredentialsForm('PROFESSIONAL')}
             </div>
 
-            {/* 3. VISITANTE / CLIENTE */}
-            <div className="rounded-2xl border border-primary/25 bg-accent/25 p-5 space-y-3.5">
-              <div className="flex items-start gap-3.5">
-                <span className="w-10 h-10 rounded-xl bg-card border border-border text-primary flex items-center justify-center shrink-0">
-                  <Eye className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-base text-foreground">
-                      Visitante / Cliente
-                    </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-card border border-border text-muted-foreground font-medium">
-                      Somente consulta
-                    </span>
+            {/* 3. VISITANTE / CLIENTE (Public read-only availability) */}
+            <div className="rounded-2xl border border-primary/25 bg-accent/25 p-4 sm:p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-card border border-border text-primary flex items-center justify-center shrink-0">
+                    <Eye className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-base text-foreground">
+                        Visitante / Cliente
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-card border border-border text-muted-foreground font-medium">
+                        Somente consulta
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Consulte horários disponíveis de Manicure, Cabeleireira ou Depilação e valores.
+                    </p>
                   </div>
-                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                    Consulte horários livres de <strong>Manicure</strong>,{' '}
-                    <strong>Cabeleireira</strong> ou <strong>Depilação</strong> e a tabela de
-                    valores — sem exibir dados de outras clientes. Para agendar, chame o salão no
-                    WhatsApp.
-                  </p>
                 </div>
-              </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-0.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <MessageCircle className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
-                  Visitantes apenas visualizam — não podem agendar.
-                </span>
                 <Button
                   type="button"
-                  onClick={() => handlePortalDemoEntry('CUSTOMER', 'cliente')}
-                  disabled={loadingPortal !== null}
-                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5 h-9 text-xs font-semibold shrink-0"
+                  onClick={handleVisitorClick}
+                  disabled={isAnyBusy}
+                  className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-4 h-9 text-xs font-semibold shrink-0 self-end sm:self-center"
                 >
-                  {loadingPortal === 'CUSTOMER' ? (
+                  {visitorLoading ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
-                      Abrindo horários…
+                      Abrindo…
                     </>
                   ) : (
                     <>
-                      Ver horários disponíveis
+                      Ver horários livres
                       <ArrowRight className="h-3.5 w-3.5 ml-1.5" aria-hidden="true" />
                     </>
                   )}
                 </Button>
               </div>
+
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <MessageCircle className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                <span>
+                  Visitantes apenas visualizam — para agendar, entre em contato com o salão.
+                </span>
+              </div>
             </div>
           </div>
+
+          {/* EXPLICIT TEST & VALIDATION SANDBOX SECTION */}
+          {demoModeEnabled && (
+            <section
+              aria-label="Ambiente de teste e validação do projeto"
+              className="rounded-2xl border border-dashed border-pending-border bg-pending-bg/35 p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <FlaskConical
+                  className="h-4 w-4 text-pending-fg shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                      Projeto em Fase de Testes e Validação
+                    </h3>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-pending-bg text-pending-fg border border-pending-border font-semibold uppercase tracking-wide">
+                      Modo Teste
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    O login com Google ainda não está ativo. Para testar e validar como cada perfil
+                    enxerga o sistema, utilize um dos acessos de demonstração abaixo:
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
+                {(
+                  [
+                    {
+                      persona: 'ro',
+                      title: 'Entrar como Rô',
+                      subtitle: 'Visão ADM',
+                    },
+                    {
+                      persona: 'thais',
+                      title: 'Entrar como Thais',
+                      subtitle: 'Visão Funcionária',
+                    },
+                    {
+                      persona: 'cliente',
+                      title: 'Entrar como Visitante',
+                      subtitle: 'Visão Cliente',
+                    },
+                  ] as { persona: DemoPersona; title: string; subtitle: string }[]
+                ).map((item) => {
+                  const loading = demoLoading === item.persona;
+                  return (
+                    <button
+                      key={item.persona}
+                      type="button"
+                      disabled={isAnyBusy}
+                      onClick={() => handleDemoClick(item.persona)}
+                      className="text-left px-3.5 py-2.5 rounded-xl border border-border bg-card hover:border-primary hover:bg-accent/45 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-foreground truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {item.subtitle}
+                        </div>
+                      </div>
+                      {loading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
+                      ) : (
+                        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
 
         <footer className="text-xs text-muted-foreground text-center lg:text-left pt-4">
-          Trinitá Studio · Link direto para WhatsApp e Instagram:{' '}
+          Trinitá Studio · Link público direto para WhatsApp e Instagram:{' '}
           <span className="font-medium text-foreground">/horarios</span>
         </footer>
       </main>
