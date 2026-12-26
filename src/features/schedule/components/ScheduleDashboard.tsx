@@ -158,13 +158,18 @@ export default function ScheduleDashboard({
   };
 
   const pickDefaultServiceForProf = (profId: string) => {
-    const prof = displayedProfessionals.find((p) => p.id === profId);
+    const prof = roleProfessionals.find((p) => p.id === profId);
     if (prof) {
       const matching = activeServices.find((s) => s.category === prof.type);
-      if (matching) return matching.id;
+      return matching ? matching.id : '';
     }
     return activeServices[0]?.id || '';
   };
+
+  const selectedBookingProf = roleProfessionals.find((p) => p.id === selectedProfId);
+  const availableServicesForBooking = selectedBookingProf
+    ? activeServices.filter((s) => s.category === selectedBookingProf.type)
+    : activeServices;
 
   const openBookingModal = (slot: string, profId: string) => {
     const targetProfId = profId || displayedProfessionals[0]?.id || '';
@@ -941,7 +946,14 @@ export default function ScheduleDashboard({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="serviceSelect">Serviço</Label>
+              <Label htmlFor="serviceSelect">
+                Serviço
+                {selectedBookingProf && (
+                  <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                    ({SPECIALTY_LABELS[selectedBookingProf.type]})
+                  </span>
+                )}
+              </Label>
               <Select
                 value={selectedServiceId}
                 onValueChange={(val) => setSelectedServiceId(val || '')}
@@ -949,17 +961,23 @@ export default function ScheduleDashboard({
                 <SelectTrigger id="serviceSelect" className="w-full">
                   <SelectValue placeholder="Selecione um serviço">
                     {(value) => {
-                      const s = activeServices.find((item) => item.id === value);
+                      const s = availableServicesForBooking.find((item) => item.id === value);
                       return s ? `${s.name} — ${formatCurrency(s.price)}` : 'Selecione um serviço';
                     }}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {activeServices.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      [{SPECIALTY_LABELS[s.category]}] {s.name} — {formatCurrency(s.price)}
-                    </SelectItem>
-                  ))}
+                  {availableServicesForBooking.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-muted-foreground">
+                      Nenhum serviço ativo para esta especialidade.
+                    </div>
+                  ) : (
+                    availableServicesForBooking.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name} — {formatCurrency(s.price)}
+                      </SelectItem>
+                    ))
+                  )}
                 </SelectContent>
               </Select>
             </div>
