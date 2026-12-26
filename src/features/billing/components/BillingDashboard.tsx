@@ -145,8 +145,34 @@ export default function BillingDashboard({ session, professionals }: BillingDash
   );
 
   useEffect(() => {
-    loadAllData(period, selectedProfId);
-  }, [period, selectedProfId, loadAllData]);
+    let cancelled = false;
+
+    async function fetchInitial() {
+      const [reportRes, closingRes] = await Promise.all([
+        getBillingReport(period, selectedProfId),
+        isAdmin ? getWeeklyClosingSummary() : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+
+      if (reportRes.success && reportRes.data) {
+        setReport(reportRes.data);
+        setError(null);
+      } else {
+        setError(reportRes.error || 'Erro ao carregar faturamento.');
+      }
+
+      if (closingRes && closingRes.success && closingRes.data) {
+        setClosing(closingRes.data);
+      }
+
+      setLoading(false);
+    }
+
+    void fetchInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, [period, selectedProfId, isAdmin]);
 
   const handleCopyPix = async (id: string, pixKey: string) => {
     try {

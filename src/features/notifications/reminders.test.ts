@@ -20,9 +20,9 @@ describe('Two-Hour Reminder Sweep (Vercel Schedule)', () => {
         professional: { id: 'prof-thais', name: 'Thais' },
         service: { id: 'svc-1', name: 'Esmaltação em Gel' },
       },
-    ] as any);
+    ] as never);
 
-    const updateSpy = vi.spyOn(db.appointment, 'update').mockResolvedValue({} as any);
+    const updateSpy = vi.spyOn(db.appointment, 'update').mockResolvedValue({} as never);
 
     const result = await runTwoHourReminderSweep(now);
 

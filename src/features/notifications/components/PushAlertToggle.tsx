@@ -37,17 +37,22 @@ export default function PushAlertToggle() {
       return;
     }
 
-    setSupported(true);
-
+    let cancelled = false;
     navigator.serviceWorker
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((reg) => reg.pushManager.getSubscription())
       .then((sub) => {
+        if (cancelled) return;
+        setSupported(true);
         setSubscribed(Boolean(sub));
       })
       .catch(() => {
-        setSupported(false);
+        if (!cancelled) setSupported(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [vapidPublicKey]);
 
   const handleToggle = async () => {

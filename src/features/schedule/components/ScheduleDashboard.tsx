@@ -157,15 +157,17 @@ export default function ScheduleDashboard({
     appointmentId?: string;
     whatsappSent?: boolean;
   } | null>(null);
-  const [highlightedReminderId, setHighlightedReminderId] = useState<string | null>(null);
+  const [highlightedReminderId, setHighlightedReminderId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('reminder');
+  });
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const remId = params.get('reminder');
-    if (remId) {
-      setHighlightedReminderId(remId);
-    }
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(interval);
   }, []);
 
   const [mobileProfFilter, setMobileProfFilter] = useState<string>('all');
@@ -241,8 +243,17 @@ export default function ScheduleDashboard({
   }, []);
 
   useEffect(() => {
-    loadAppointmentsData(selectedDate);
-  }, [selectedDate, loadAppointmentsData]);
+    let cancelled = false;
+    const dateStr = toDateInputValue(selectedDate);
+    getAppointments(dateStr).then((data) => {
+      if (cancelled) return;
+      setAppointments(data as AppointmentWithRelations[]);
+      setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate]);
 
   const shiftDate = (days: number) => {
     setSelectedDate((prev) => {
@@ -716,7 +727,6 @@ export default function ScheduleDashboard({
   // Upcoming appointments within ~2h30 that still need a WhatsApp reminder (or clicked from Push)
   const dueReminders = useMemo(() => {
     if (isReadOnly) return [];
-    const nowMs = Date.now();
     const minWindow = nowMs - 10 * 60_000;
     const maxWindow = nowMs + 150 * 60_000;
 
@@ -729,7 +739,7 @@ export default function ScheduleDashboard({
         return t >= minWindow && t <= maxWindow;
       })
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [visibleAppointments, isReadOnly, highlightedReminderId]);
+  }, [visibleAppointments, isReadOnly, highlightedReminderId, nowMs]);
 
   const mobileFilteredProfessionals = useMemo(
     () =>

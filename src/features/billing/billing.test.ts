@@ -82,7 +82,7 @@ describe('Billing & Commissions Server Actions', () => {
         }
       ];
 
-      vi.spyOn(db.appointment, 'findMany').mockResolvedValue(mockApps as any);
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue(mockApps as never);
 
       const res = await getBillingReport('daily', 'all');
       expect(res.success).toBe(true);
@@ -129,7 +129,7 @@ describe('Billing & Commissions Server Actions', () => {
           professional: { name: 'Thais', commissionRate: 0.7 },
           service: { name: 'Aplicação de F1' },
         },
-      ] as any);
+      ] as never);
 
       const adminRes = await getBillingReport('daily', 'all');
       expect(adminRes.success).toBe(true);
@@ -163,7 +163,7 @@ describe('Billing & Commissions Server Actions', () => {
           professional: { name: 'Thais', commissionRate: 0.7 },
           service: { name: 'Aplicação de F1' },
         },
-      ] as any);
+      ] as never);
 
       const profRes = await getBillingReport('daily', 'p-50'); // tries to request p-50, server overrides to p-70
       expect(profRes.success).toBe(true);
@@ -186,7 +186,7 @@ describe('Billing & Commissions Server Actions', () => {
         professionalId: null,
       });
 
-      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as any);
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as never);
       const res = await getUnsettledAppointments('laura-id');
       expect(res.success).toBe(true);
       expect(db.appointment.findMany).toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('Billing & Commissions Server Actions', () => {
         professionalId: null,
       });
 
-      vi.spyOn(db, '$transaction').mockResolvedValue([] as any);
+      vi.spyOn(db, '$transaction').mockResolvedValue([] as never);
 
       const res = await settlePayout(
         [
@@ -284,7 +284,7 @@ describe('Billing & Commissions Server Actions', () => {
             },
           ],
         },
-      ] as any);
+      ] as never);
 
       const res = await getWeeklyClosingSummary();
       expect(res.success).toBe(true);
@@ -307,7 +307,7 @@ describe('Billing & Commissions Server Actions', () => {
         professionalId: null,
       });
 
-      vi.spyOn(db.appointment, 'update').mockResolvedValue({ id: 'a-paid', payoutStatus: 'UNSETTLED' } as any);
+      vi.spyOn(db.appointment, 'update').mockResolvedValue({ id: 'a-paid', payoutStatus: 'UNSETTLED' } as never);
 
       const res = await reopenPayout('a-paid');
       expect(res.success).toBe(true);

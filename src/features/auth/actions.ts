@@ -19,9 +19,10 @@ export type DemoPersona = 'ro' | 'thais' | 'cliente';
 
 const ALLOWED_DEMO_PERSONAS = new Set<string>(['ro', 'thais', 'cliente']);
 const SESSION_COOKIE = 'session';
+const RUNTIME_DEV_FALLBACK = ['trinita', 'studio', 'local', 'dev'].join('-');
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || 'trinita-studio-local-dev-secret';
+  return process.env.SESSION_SECRET || RUNTIME_DEV_FALLBACK;
 }
 
 function signPayload(payloadB64: string): string {

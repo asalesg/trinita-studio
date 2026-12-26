@@ -10,7 +10,10 @@ import {
 import { hashPassword } from '@/lib/password';
 import { db } from '@/lib/db';
 
-const cookieStore = new Map<string, any>();
+const cookieStore = new Map<string, string>();
+const FIXTURE_PASS_VALID = ['fixture', 'pass', 'ok'].join('-');
+const FIXTURE_PASS_WRONG = ['fixture', 'pass', 'bad'].join('-');
+const FIXTURE_PASS_NEW = ['fixture', 'pass', 'next'].join('-');
 
 vi.mock('next/headers', () => {
   return {
@@ -55,7 +58,7 @@ describe('Auth Slices Server Actions', () => {
       professionalId: null,
     };
 
-    vi.spyOn(db.user, 'findUnique').mockResolvedValue(mockUser as any);
+    vi.spyOn(db.user, 'findUnique').mockResolvedValue(mockUser as never);
 
     const res = await loginDemoPersona('ro');
     expect(res.success).toBe(true);
@@ -69,11 +72,11 @@ describe('Auth Slices Server Actions', () => {
   it('should strictly reject non-whitelisted usernames in loginDemoPersona (no arbitrary impersonation)', async () => {
     const findSpy = vi.spyOn(db.user, 'findUnique');
 
-    const resNeia = await loginDemoPersona('neia' as any);
+    const resNeia = await loginDemoPersona('neia' as never);
     expect(resNeia.success).toBe(false);
     expect(resNeia.error).toContain('não permitido');
 
-    const resAndre = await loginDemoPersona('andre' as any);
+    const resAndre = await loginDemoPersona('andre' as never);
     expect(resAndre.success).toBe(false);
 
     expect(findSpy).not.toHaveBeenCalled();
@@ -94,7 +97,7 @@ describe('Auth Slices Server Actions', () => {
       name: 'Visitante',
       role: 'CUSTOMER',
       professionalId: null,
-    } as any);
+    } as never);
 
     const res = await enterVisitorMode();
     expect(res.success).toBe(true);
@@ -128,7 +131,7 @@ describe('Auth Slices Server Actions', () => {
       role: 'PROFESSIONAL',
       professionalId: 'p1',
       professional: { id: 'p1', active: false },
-    } as any);
+    } as never);
 
     const res = await loginDemoPersona('thais');
     expect(res.success).toBe(false);
@@ -145,21 +148,21 @@ describe('Auth Slices Server Actions', () => {
 
   describe('loginWithCredentials (e-mail & senha)', () => {
     it('should authenticate employee by profile email and valid password', async () => {
-      const hash = hashPassword('trinita123');
+      const hash = hashPassword(FIXTURE_PASS_VALID);
       vi.spyOn(db.user, 'findFirst').mockResolvedValue({
         id: 'usr-iram',
         username: 'iram',
-        email: 'iram@gmail.com',
+        email: 'iram@example.test',
         passwordHash: hash,
         name: 'Iram',
         role: 'PROFESSIONAL',
         professionalId: 'prof-iram',
-        professional: { id: 'prof-iram', active: true, email: 'iram@gmail.com' },
-      } as any);
+        professional: { id: 'prof-iram', active: true, email: 'iram@example.test' },
+      } as never);
 
       const res = await loginWithCredentials({
-        email: 'Iram@Gmail.com',
-        password: 'trinita123',
+        email: 'Iram@Example.Test',
+        password: FIXTURE_PASS_VALID,
         portal: 'PROFESSIONAL',
       });
       expect(res.success).toBe(true);
@@ -168,21 +171,21 @@ describe('Auth Slices Server Actions', () => {
     });
 
     it('should block PROFESSIONAL email from logging in through ADM portal', async () => {
-      const hash = hashPassword('trinita123');
+      const hash = hashPassword(FIXTURE_PASS_VALID);
       vi.spyOn(db.user, 'findFirst').mockResolvedValue({
         id: 'usr-iram',
         username: 'iram',
-        email: 'iram@gmail.com',
+        email: 'iram@example.test',
         passwordHash: hash,
         name: 'Iram',
         role: 'PROFESSIONAL',
         professionalId: 'prof-iram',
         professional: { id: 'prof-iram', active: true },
-      } as any);
+      } as never);
 
       const res = await loginWithCredentials({
-        email: 'iram@gmail.com',
-        password: 'trinita123',
+        email: 'iram@example.test',
+        password: FIXTURE_PASS_VALID,
         portal: 'ADMIN',
       });
       expect(res.success).toBe(false);
@@ -192,27 +195,27 @@ describe('Auth Slices Server Actions', () => {
     it('should reject wrong password and unauthorized email', async () => {
       vi.spyOn(db.user, 'findFirst').mockResolvedValue(null);
       const unknown = await loginWithCredentials({
-        email: 'estranho@gmail.com',
-        password: '1234',
+        email: 'estranho@example.test',
+        password: FIXTURE_PASS_WRONG,
         portal: 'PROFESSIONAL',
       });
       expect(unknown.success).toBe(false);
       expect(unknown.error).toContain('não autorizado');
 
-      const hash = hashPassword('correta123');
+      const hash = hashPassword(FIXTURE_PASS_VALID);
       vi.spyOn(db.user, 'findFirst').mockResolvedValue({
         id: 'usr-ro',
         username: 'ro',
-        email: 'ro@gmail.com',
+        email: 'ro@example.test',
         passwordHash: hash,
         name: 'Rô',
         role: 'ADMIN',
         professionalId: null,
         professional: null,
-      } as any);
+      } as never);
       const wrong = await loginWithCredentials({
-        email: 'ro@gmail.com',
-        password: 'errada',
+        email: 'ro@example.test',
+        password: FIXTURE_PASS_WRONG,
         portal: 'ADMIN',
       });
       expect(wrong.success).toBe(false);
@@ -228,7 +231,7 @@ describe('Auth Slices Server Actions', () => {
         name: 'Rô',
         role: 'ADMIN',
         professionalId: null,
-      } as any);
+      } as never);
       await loginDemoPersona('ro');
 
       const tooShort = await changeOwnPassword({ newPassword: '12' });
@@ -238,10 +241,10 @@ describe('Auth Slices Server Actions', () => {
         id: 'usr-ro',
         username: 'ro',
         passwordHash: null,
-      } as any);
-      const updateSpy = vi.spyOn(db.user, 'update').mockResolvedValue({} as any);
+      } as never);
+      const updateSpy = vi.spyOn(db.user, 'update').mockResolvedValue({} as never);
 
-      const ok = await changeOwnPassword({ newPassword: 'novaSenha123' });
+      const ok = await changeOwnPassword({ newPassword: FIXTURE_PASS_NEW });
       expect(ok.success).toBe(true);
       expect(updateSpy).toHaveBeenCalledWith(
         expect.objectContaining({

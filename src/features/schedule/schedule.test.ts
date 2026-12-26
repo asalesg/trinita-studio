@@ -41,7 +41,7 @@ describe('Schedule Slice Server Actions', () => {
           clientPhone: '(11) 98888-1111',
           professionalId: 'p1',
         },
-      ] as any);
+      ] as never);
 
       const res = await getAppointments('2026-12-25');
       expect(res).toHaveLength(1);
@@ -65,7 +65,7 @@ describe('Schedule Slice Server Actions', () => {
           clientPhone: '(11) 98888-1111',
           professionalId: 'p1',
         },
-      ] as any);
+      ] as never);
 
       const res = await getAppointments('2026-12-25');
       expect(res[0].clientPhone).toBe('(11) 98888-1111');
@@ -91,7 +91,7 @@ describe('Schedule Slice Server Actions', () => {
           professional: { id: 'prof-thais', name: 'Thais', commissionRate: 0.65 },
           service: { id: 's1', name: 'Aplicação de F1' },
         },
-      ] as any);
+      ] as never);
 
       const res = await getAppointments('2026-12-25');
       expect(findManySpy).toHaveBeenCalledWith(
@@ -101,7 +101,7 @@ describe('Schedule Slice Server Actions', () => {
       );
       expect(res[0].professional.commissionRate).toBe(0);
       expect(res[0].pricePaid).toBe(0);
-      expect((res[0] as any).settledCommissionAmount).toBe(130.0); // 200 * 0.65
+      expect((res[0] as { settledCommissionAmount?: number }).settledCommissionAmount).toBe(130.0); // 200 * 0.65
     });
   });
 
@@ -169,7 +169,7 @@ describe('Schedule Slice Server Actions', () => {
         professionalId: null,
       });
 
-      vi.spyOn(db.appointment, 'findFirst').mockResolvedValue({ id: 'conflicting-id' } as any);
+      vi.spyOn(db.appointment, 'findFirst').mockResolvedValue({ id: 'conflicting-id' } as never);
 
       const res = await createAppointment({
         dateIso: '2026-05-30T10:00:00Z',
@@ -192,9 +192,9 @@ describe('Schedule Slice Server Actions', () => {
       });
 
       vi.spyOn(db.appointment, 'findFirst').mockResolvedValue(null);
-      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as any);
-      vi.spyOn(db.service, 'findUnique').mockResolvedValue({ id: 's1', price: 40.0 } as any);
-      vi.spyOn(db.appointment, 'create').mockResolvedValue({ id: 'app-new' } as any);
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as never);
+      vi.spyOn(db.service, 'findUnique').mockResolvedValue({ id: 's1', price: 40.0 } as never);
+      vi.spyOn(db.appointment, 'create').mockResolvedValue({ id: 'app-new' } as never);
 
       const res = await createAppointment({
         dateIso: '2026-05-30T10:00:00Z',
@@ -224,7 +224,7 @@ describe('Schedule Slice Server Actions', () => {
         id: 's1',
         price: 180.0,
         durationMinutes: 90,
-      } as any);
+      } as never);
       vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
         {
           id: 'app-existing',
@@ -232,7 +232,7 @@ describe('Schedule Slice Server Actions', () => {
           durationMinutes: 60,
           clientName: 'Juliana',
         },
-      ] as any);
+      ] as never);
 
       // 10:00 + 90m = 11:30 overlaps with 11:00–12:00
       const res = await createAppointment({
@@ -274,7 +274,7 @@ describe('Schedule Slice Server Actions', () => {
         professionalId: 'prof-iram',
         date: new Date('2026-05-30T09:00:00-03:00'),
         durationMinutes: 30,
-      } as any);
+      } as never);
 
       const resOther = await updateAppointmentDuration('app-1', 60);
       expect(resOther.success).toBe(false);
@@ -295,7 +295,7 @@ describe('Schedule Slice Server Actions', () => {
         professionalId: 'prof-iram',
         date: new Date('2026-05-30T09:00:00-03:00'),
         durationMinutes: 30,
-      } as any);
+      } as never);
 
       vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
         {
@@ -305,7 +305,7 @@ describe('Schedule Slice Server Actions', () => {
           durationMinutes: 30,
           clientName: 'Beatriz',
         },
-      ] as any);
+      ] as never);
 
       const conflictRes = await updateAppointmentDuration('app-1', 90);
       expect(conflictRes.success).toBe(false);
@@ -314,7 +314,7 @@ describe('Schedule Slice Server Actions', () => {
       vi.spyOn(db.appointment, 'update').mockResolvedValue({
         id: 'app-1',
         durationMinutes: 60,
-      } as any);
+      } as never);
 
       const okRes = await updateAppointmentDuration('app-1', 60);
       expect(okRes.success).toBe(true);
@@ -335,7 +335,7 @@ describe('Schedule Slice Server Actions', () => {
       vi.spyOn(db.appointment, 'findUnique').mockResolvedValue({
         id: 'app-1',
         professionalId: 'neia-id' // different ID
-      } as any);
+      } as never);
 
       const res = await deleteAppointment('app-1');
       expect(res.success).toBe(false);
@@ -354,8 +354,8 @@ describe('Schedule Slice Server Actions', () => {
       vi.spyOn(db.appointment, 'findUnique').mockResolvedValue({
         id: 'app-1',
         professionalId: 'laura-id'
-      } as any);
-      vi.spyOn(db.appointment, 'delete').mockResolvedValue({} as any);
+      } as never);
+      vi.spyOn(db.appointment, 'delete').mockResolvedValue({} as never);
 
       const res = await deleteAppointment('app-1');
       expect(res.success).toBe(true);
@@ -374,7 +374,7 @@ describe('Schedule Slice Server Actions', () => {
         id: 'app-settled',
         professionalId: 'prof-thais',
         payoutStatus: 'SETTLED',
-      } as any);
+      } as never);
 
       const res = await deleteAppointment('app-settled');
       expect(res.success).toBe(false);
@@ -392,7 +392,7 @@ describe('Schedule Slice Server Actions', () => {
         professionalId: null,
       });
 
-      vi.spyOn(db.appointment, 'update').mockResolvedValue({ id: 'app-1', status: 'CONFIRMED' } as any);
+      vi.spyOn(db.appointment, 'update').mockResolvedValue({ id: 'app-1', status: 'CONFIRMED' } as never);
 
       const res = await confirmAppointmentOccurrence('app-1', 'CONFIRMED');
       expect(res.success).toBe(true);
@@ -443,7 +443,7 @@ describe('Schedule Slice Server Actions', () => {
         id: 'cli-1',
         name: 'Maria Oliveira',
         phone: '(11) 99999-8888',
-      } as any);
+      } as never);
 
       const res = await createQuickClient({
         name: 'Maria Oliveira',

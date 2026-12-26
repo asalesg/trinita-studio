@@ -1,30 +1,39 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sun, Moon } from 'lucide-react';
 
+type ThemeMode = 'light' | 'dark';
+
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getSnapshot(): ThemeMode {
+  if (typeof window === 'undefined') return 'light';
+  return localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';
+}
+
+function getServerSnapshot(): ThemeMode {
+  return 'light';
+}
+
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme') as 'dark' | 'light' | null;
-    const isDark = savedTheme === 'dark';
-
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-      setTheme('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      setTheme('light');
-    }
-  }, []);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
 
   const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.classList.toggle('dark', next === 'dark');
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem('theme', next);
-    setTheme(next);
+    document.documentElement.classList.toggle('dark', next === 'dark');
+    listeners.forEach((l) => l());
   };
 
   return (

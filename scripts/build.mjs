@@ -16,7 +16,10 @@ const isPostgres =
 if (process.env.VERCEL && isPostgres) {
   console.log('Vercel Postgres detected: applying schema and ensuring initial seed...');
   run('npx prisma db push --skip-generate');
-  run('npx tsx prisma/seed.ts --if-empty');
+  execSync('npx tsx prisma/seed.ts --if-empty', {
+    stdio: 'inherit',
+    env: { ...process.env, NODE_OPTIONS: '--no-deprecation' },
+  });
 }
 
 // Clear stale Turbopack font cache in Next.js 16 to avoid cached next/font/google resolution bug

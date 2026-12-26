@@ -35,7 +35,7 @@ describe('Professionals & Services Server Actions', () => {
         { id: '4', name: 'Néia', type: 'MANICURE' },
       ];
 
-      vi.spyOn(db.professional, 'findMany').mockResolvedValue(mockList as any);
+      vi.spyOn(db.professional, 'findMany').mockResolvedValue(mockList as never);
 
       const res = await getProfessionals();
       expect(res).toHaveLength(4);
@@ -53,7 +53,7 @@ describe('Professionals & Services Server Actions', () => {
         { id: 's1', name: 'Corte', price: 80.0 },
         { id: 's2', name: 'Manicure', price: 40.0 },
       ];
-      vi.spyOn(db.service, 'findMany').mockResolvedValue(mockList as any);
+      vi.spyOn(db.service, 'findMany').mockResolvedValue(mockList as never);
 
       const res = await getServices();
       expect(res).toHaveLength(2);
@@ -86,8 +86,8 @@ describe('Professionals & Services Server Actions', () => {
       });
 
       const newProf = { id: 'prof-99', name: 'Camila', type: 'MANICURE' };
-      vi.spyOn(db.professional, 'create').mockResolvedValue(newProf as any);
-      vi.spyOn(db.user, 'create').mockResolvedValue({} as any);
+      vi.spyOn(db.professional, 'create').mockResolvedValue(newProf as never);
+      vi.spyOn(db.user, 'create').mockResolvedValue({} as never);
 
       const res = await createProfessional('Camila', 'MANICURE');
       expect(res.success).toBe(true);
@@ -109,8 +109,8 @@ describe('Professionals & Services Server Actions', () => {
         name: 'Iram',
         type: 'MANICURE',
         specialties: ['MANICURE', 'HAIRDRESSER'],
-      } as any);
-      vi.spyOn(db.user, 'create').mockResolvedValue({} as any);
+      } as never);
+      vi.spyOn(db.user, 'create').mockResolvedValue({} as never);
 
       const res = await createProfessional('Iram', 'MANICURE', {
         specialties: ['MANICURE', 'HAIRDRESSER'],
@@ -153,7 +153,7 @@ describe('Professionals & Services Server Actions', () => {
       });
 
       const newServ = { id: 's99', name: 'Plástica dos Pés', price: 60.0 };
-      vi.spyOn(db.service, 'create').mockResolvedValue(newServ as any);
+      vi.spyOn(db.service, 'create').mockResolvedValue(newServ as never);
 
       const res = await createService('Plástica dos Pés', 60.0);
       expect(res.success).toBe(true);
@@ -189,7 +189,7 @@ describe('Professionals & Services Server Actions', () => {
         price: 80.0,
         category: 'DEPILATION',
       };
-      vi.spyOn(db.service, 'update').mockResolvedValue(updated as any);
+      vi.spyOn(db.service, 'update').mockResolvedValue(updated as never);
 
       const res = await updateService('s1', {
         name: 'Depilação Virilha',
@@ -251,7 +251,7 @@ describe('Professionals & Services Server Actions', () => {
             service: { name: 'Fibra' },
           },
         ],
-      } as any);
+      } as never);
 
       const res = await getProfessionalProfileReport('prof-thais');
       expect(res.success).toBe(true);
@@ -292,7 +292,7 @@ describe('Professionals & Services Server Actions', () => {
       vi.spyOn(db.professional, 'update').mockResolvedValue({
         id: 'prof-thais',
         commissionRate: 0.65,
-      } as any);
+      } as never);
 
       const res = await updateProfessionalCommissionRate('prof-thais', 0.65);
       expect(res.success).toBe(true);
@@ -311,7 +311,7 @@ describe('Professionals & Services Server Actions', () => {
       });
 
       vi.spyOn(db.appointment, 'count').mockResolvedValue(0);
-      vi.spyOn(db.service, 'delete').mockResolvedValue({ id: 's-unused' } as any);
+      vi.spyOn(db.service, 'delete').mockResolvedValue({ id: 's-unused' } as never);
 
       const res = await removeOrRestoreService('s-unused', 'remove');
       expect(res.success).toBe(true);
@@ -329,7 +329,7 @@ describe('Professionals & Services Server Actions', () => {
       });
 
       vi.spyOn(db.appointment, 'count').mockResolvedValue(12);
-      vi.spyOn(db.service, 'update').mockResolvedValue({ id: 's-used', active: false } as any);
+      vi.spyOn(db.service, 'update').mockResolvedValue({ id: 's-used', active: false } as never);
 
       const res = await removeOrRestoreService('s-used', 'remove');
       expect(res.success).toBe(true);
@@ -353,9 +353,9 @@ describe('Professionals & Services Server Actions', () => {
         name: 'Dora Lima',
         user: { id: 'u-dora', role: 'PROFESSIONAL' },
         _count: { appointments: 15 },
-      } as any);
-      vi.spyOn(db.appointment, 'deleteMany').mockResolvedValue({ count: 2 } as any);
-      vi.spyOn(db.professional, 'update').mockResolvedValue({ id: 'p1', active: false } as any);
+      } as never);
+      vi.spyOn(db.appointment, 'deleteMany').mockResolvedValue({ count: 2 } as never);
+      vi.spyOn(db.professional, 'update').mockResolvedValue({ id: 'p1', active: false } as never);
 
       const res = await archiveOrDeleteProfessional('p1', 'archive');
       expect(res.success).toBe(true);
@@ -377,7 +377,7 @@ describe('Professionals & Services Server Actions', () => {
         name: 'Thais',
         user: { id: 'u-thais', role: 'PROFESSIONAL' },
         _count: { appointments: 10 },
-      } as any);
+      } as never);
       vi.spyOn(db.appointment, 'count').mockResolvedValue(10);
 
       const res = await archiveOrDeleteProfessional('p1', 'delete');

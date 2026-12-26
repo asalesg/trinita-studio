@@ -34,10 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
-# local sqlite database (keep demo.db for Vercel demo deploys)
+# local sqlite database (legacy, project uses PostgreSQL)
 prisma/*.db
 prisma/*.db-journal
-!prisma/demo.db
 
 # vercel
 .vercel
