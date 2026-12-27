@@ -1427,8 +1427,15 @@ export default function BillingDashboard({ session, professionals }: BillingDash
                   value={advanceProfId}
                   onValueChange={(val) => setAdvanceProfId(val || '')}
                 >
-                  <SelectTrigger id="advance-prof" className="bg-background">
-                    <SelectValue placeholder="Selecione a profissional" />
+                  <SelectTrigger id="advance-prof" className="w-full bg-background">
+                    <SelectValue placeholder="Selecione a profissional">
+                      {(value) => {
+                        const p = professionals.find((item) => item.id === value);
+                        return p
+                          ? `${p.name} (${SPECIALTY_LABELS[p.type] || p.type})`
+                          : 'Selecione a profissional';
+                      }}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {activeProfessionals.map((p) => (
