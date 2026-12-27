@@ -143,3 +143,55 @@ export function minutesToSlot(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export interface SalonPayrollWeekRange {
+  start: Date;
+  end: Date;
+  startDateStr: string;
+  endDateStr: string;
+  label: string;
+}
+
+/**
+ * Returns the salon's official weekly payroll cycle in America/Sao_Paulo:
+ * Saturday 00:00:00.000-03:00 through Friday 23:59:59.999-03:00.
+ * weekOffset = 0 is the current Sat-Fri cycle; -1 is previous week, etc.
+ */
+export function getSalonPayrollWeekRange(
+  referenceDate: Date = new Date(),
+  weekOffset = 0
+): SalonPayrollWeekRange {
+  const todayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+  }).format(referenceDate); // YYYY-MM-DD
+  const [y, m, d] = todayStr.split('-').map(Number);
+
+  // Noon UTC on this calendar date avoids DST/offset shifts when computing day-of-week
+  const anchorUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const dayOfWeek = anchorUtc.getUTCDay(); // 0=Sun..5=Fri, 6=Sat
+  const daysSinceSaturday = (dayOfWeek + 1) % 7; // Sat=0, Sun=1, ..., Fri=6
+
+  const startUtc = new Date(anchorUtc);
+  startUtc.setUTCDate(startUtc.getUTCDate() - daysSinceSaturday + weekOffset * 7);
+
+  const endUtc = new Date(startUtc);
+  endUtc.setUTCDate(endUtc.getUTCDate() + 6);
+
+  const fmtIso = (dt: Date) =>
+    `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      dt.getUTCDate()
+    ).padStart(2, '0')}`;
+  const fmtBr = (dt: Date) =>
+    `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+
+  const startDateStr = fmtIso(startUtc);
+  const endDateStr = fmtIso(endUtc);
+
+  return {
+    start: new Date(`${startDateStr}T00:00:00.000-03:00`),
+    end: new Date(`${endDateStr}T23:59:59.999-03:00`),
+    startDateStr,
+    endDateStr,
+    label: `Sáb ${fmtBr(startUtc)} a Sex ${fmtBr(endUtc)}`,
+  };
+}
+

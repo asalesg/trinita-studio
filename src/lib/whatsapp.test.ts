@@ -3,6 +3,7 @@ import {
   normalizeBrazilPhone,
   buildConfirmationWhatsAppUrl,
   buildReminderWhatsAppUrl,
+  buildProfessionalPayoutReceiptUrl,
 } from './whatsapp';
 
 describe('WhatsApp wa.me Helper', () => {
@@ -60,5 +61,31 @@ describe('WhatsApp wa.me Helper', () => {
       date: '2026-12-26T16:30:00-03:00',
     });
     expect(invalid).toBeNull();
+  });
+
+  it('builds a clean weekly payout receipt URL with zero % or non-BMP emojis', () => {
+    const url = buildProfessionalPayoutReceiptUrl({
+      professionalName: 'Thais',
+      professionalPhone: '(11) 98888-2222',
+      weekLabel: 'Sáb 26/12 a Sex 01/01',
+      servicesCount: 8,
+      commissionTotal: 420.5,
+      advancesDeducted: 50,
+      netPaid: 370.5,
+      paymentMethod: 'PIX',
+    });
+
+    expect(url).toMatch(/^https:\/\/wa\.me\/5511988882222\?text=/);
+    const decoded = decodeURIComponent(url!.split('text=')[1]);
+    expect(decoded).toContain('Thais');
+    expect(decoded).toContain('Sáb 26/12 a Sex 01/01');
+    expect(decoded).toContain('8');
+    expect(decoded).toContain('420,50');
+    expect(decoded).toContain('50,00');
+    expect(decoded).toContain('370,50');
+    expect(decoded).toContain('PIX');
+    // Strictly never leak % or non-BMP broken emojis
+    expect(decoded).not.toContain('%');
+    expect(decoded).not.toMatch(/[\uD800-\uDFFF\uFFFD]/);
   });
 });

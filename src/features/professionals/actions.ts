@@ -5,6 +5,7 @@ import { getSession } from '@/features/auth/actions';
 import { hashPassword } from '@/lib/password';
 import { ProfessionalType, ServiceCategory } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
+import { fromCents, getEffectiveCommissionRate, splitCommission } from '@/lib/money';
 
 const SPECIALTY_ORDER: Record<ProfessionalType, number> = {
   MANICURE: 0,
@@ -113,6 +114,7 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
             date: true,
             pricePaid: true,
             payoutStatus: true,
+            commissionRateApplied: true,
           },
         },
       },
@@ -130,10 +132,20 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
       const monthApps = p.appointments.filter(
         (a) => a.date >= monthStart && a.date <= monthEnd
       );
-      const monthGross = monthApps.reduce((acc, cur) => acc + cur.pricePaid, 0);
-      const pendingCommission = p.appointments
-        .filter((a) => a.payoutStatus === 'UNSETTLED')
-        .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+      let monthGrossCents = 0;
+      let monthCommissionCents = 0;
+      for (const app of monthApps) {
+        const split = splitCommission(app.pricePaid, getEffectiveCommissionRate(app, rate));
+        monthGrossCents += split.grossCents;
+        monthCommissionCents += split.professionalCents;
+      }
+
+      let pendingCommissionCents = 0;
+      for (const app of p.appointments) {
+        if (app.payoutStatus !== 'UNSETTLED') continue;
+        const split = splitCommission(app.pricePaid, getEffectiveCommissionRate(app, rate));
+        pendingCommissionCents += split.professionalCents;
+      }
 
       return {
         id: p.id,
@@ -151,10 +163,10 @@ export async function getProfessionalsWithSummary(): Promise<ProfessionalTeamSum
         username: p.user?.username ?? null,
         hasPassword: Boolean(p.user?.passwordHash),
         totalAppointmentsCount: p._count.appointments,
-        monthGross,
-        monthCommission: monthGross * rate,
+        monthGross: fromCents(monthGrossCents),
+        monthCommission: fromCents(monthCommissionCents),
         monthCount: monthApps.length,
-        pendingCommission,
+        pendingCommission: fromCents(pendingCommissionCents),
       };
     });
   } catch (error) {
@@ -595,11 +607,19 @@ export async function getProfessionalProfileReport(
     const startQuarter = makeStartOffsetDays(90);
 
     const summarize = (items: typeof prof.appointments): HorizonMetrics => {
-      const gross = items.reduce((acc, cur) => acc + cur.pricePaid, 0);
+      let grossCents = 0;
+      let commissionCents = 0;
+      let salonCents = 0;
+      for (const cur of items) {
+        const split = splitCommission(cur.pricePaid, getEffectiveCommissionRate(cur, rate));
+        grossCents += split.grossCents;
+        commissionCents += split.professionalCents;
+        salonCents += split.salonCents;
+      }
       return {
-        gross: isAdmin ? gross : null,
-        commission: gross * rate,
-        salon: isAdmin ? gross * (1 - rate) : null,
+        gross: isAdmin ? fromCents(grossCents) : null,
+        commission: fromCents(commissionCents),
+        salon: isAdmin ? fromCents(salonCents) : null,
         count: items.length,
       };
     };
@@ -635,12 +655,16 @@ export async function getProfessionalProfileReport(
     );
 
     const annualBase = summarize(yearApps);
-    const annualSettled = yearApps
-      .filter((a) => a.payoutStatus === 'SETTLED')
-      .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
-    const annualPending = yearApps
-      .filter((a) => a.payoutStatus === 'UNSETTLED')
-      .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+    let annualSettledCents = 0;
+    let annualPendingCents = 0;
+    for (const cur of yearApps) {
+      const split = splitCommission(cur.pricePaid, getEffectiveCommissionRate(cur, rate));
+      if (cur.payoutStatus === 'SETTLED') {
+        annualSettledCents += split.professionalCents;
+      } else {
+        annualPendingCents += split.professionalCents;
+      }
+    }
 
     const monthlyBreakdown: MonthlyIRRow[] = MONTH_LABELS.map((label, idx) => {
       const mApps = yearApps.filter((a) => {
@@ -650,35 +674,45 @@ export async function getProfessionalProfileReport(
         }).format(a.date);
         return Number(parts) === idx + 1;
       });
-      const gross = mApps.reduce((acc, cur) => acc + cur.pricePaid, 0);
-      const settledCommission = mApps
-        .filter((a) => a.payoutStatus === 'SETTLED')
-        .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
-      const pendingCommission = mApps
-        .filter((a) => a.payoutStatus === 'UNSETTLED')
-        .reduce((acc, cur) => acc + cur.pricePaid * rate, 0);
+      let grossCents = 0;
+      let commissionCents = 0;
+      let settledCents = 0;
+      let pendingCents = 0;
+      for (const cur of mApps) {
+        const split = splitCommission(cur.pricePaid, getEffectiveCommissionRate(cur, rate));
+        grossCents += split.grossCents;
+        commissionCents += split.professionalCents;
+        if (cur.payoutStatus === 'SETTLED') {
+          settledCents += split.professionalCents;
+        } else {
+          pendingCents += split.professionalCents;
+        }
+      }
 
       return {
         monthIndex: idx,
         monthLabel: label,
         count: mApps.length,
-        gross: isAdmin ? gross : null,
-        commission: gross * rate,
-        settledCommission,
-        pendingCommission,
+        gross: isAdmin ? fromCents(grossCents) : null,
+        commission: fromCents(commissionCents),
+        settledCommission: fromCents(settledCents),
+        pendingCommission: fromCents(pendingCents),
       };
     });
 
-    const recentAppointments = prof.appointments.slice(0, 15).map((a) => ({
-      id: a.id,
-      date: a.date.toISOString(),
-      clientName: a.clientName,
-      serviceName: a.service.name,
-      grossPrice: isAdmin ? a.pricePaid : null,
-      commission: a.pricePaid * rate,
-      payoutStatus: a.payoutStatus,
-      paymentMethod: a.paymentMethod,
-    }));
+    const recentAppointments = prof.appointments.slice(0, 15).map((a) => {
+      const split = splitCommission(a.pricePaid, getEffectiveCommissionRate(a, rate));
+      return {
+        id: a.id,
+        date: a.date.toISOString(),
+        clientName: a.clientName,
+        serviceName: a.service.name,
+        grossPrice: isAdmin ? split.gross : null,
+        commission: split.professionalShare,
+        payoutStatus: a.payoutStatus,
+        paymentMethod: a.paymentMethod,
+      };
+    });
 
     return {
       success: true,
@@ -707,8 +741,8 @@ export async function getProfessionalProfileReport(
           lastQuarter: summarize(quarterApps),
           annual: {
             ...annualBase,
-            settledCommission: annualSettled,
-            pendingCommission: annualPending,
+            settledCommission: fromCents(annualSettledCents),
+            pendingCommission: fromCents(annualPendingCents),
           },
         },
         monthlyBreakdown,

@@ -5,12 +5,23 @@ import { getProfessionals, getServices } from '@/features/professionals/actions'
 import { getClients } from '@/features/schedule/actions';
 import ScheduleDashboard from '@/features/schedule/components/ScheduleDashboard';
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
   const session = await getSession();
 
   if (!session) {
     redirect('/login');
   }
+
+  const resolvedSearchParams = await searchParams;
+  const initialDateStr =
+    typeof resolvedSearchParams?.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(resolvedSearchParams.date)
+      ? resolvedSearchParams.date
+      : undefined;
 
   const [allProfessionals, services, initialClients] = await Promise.all([
     getProfessionals(),
@@ -34,6 +45,7 @@ export default async function DashboardPage() {
       initialProfessionals={safeProfessionals}
       initialServices={services}
       initialClients={initialClients}
+      initialDateStr={initialDateStr}
     />
   );
 }

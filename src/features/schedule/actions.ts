@@ -4,6 +4,14 @@ import { db } from '@/lib/db';
 import { getSession } from '@/features/auth/actions';
 import { revalidatePath } from 'next/cache';
 import { RecurrenceType, AppointmentStatus } from '@prisma/client';
+import { getEffectiveCommissionRate, splitCommission } from '@/lib/money';
+
+const ALLOWED_CLIENT_PAYMENT_METHODS = new Set([
+  'PIX',
+  'CASH',
+  'DEBIT_CARD',
+  'CREDIT_CARD',
+]);
 
 export interface ClientOption {
   id: string;
@@ -140,6 +148,8 @@ export async function getAppointments(dateStr: string) {
         clientName: 'Horário Reservado',
         clientPhone: '',
         pricePaid: 0,
+        commissionRateApplied: null,
+        clientPaymentMethod: null,
         ...(app.professional
           ? {
               professional: {
@@ -152,27 +162,35 @@ export async function getAppointments(dateStr: string) {
     }
 
     if (session?.role === 'PROFESSIONAL') {
-      return appointments.map((app) => ({
-        ...app,
-        settledCommissionAmount:
-          (app.pricePaid ?? 0) * (app.professional?.commissionRate ?? 0.6),
-        pricePaid: 0,
-        ...(app.professional
-          ? {
-              professional: {
-                ...app.professional,
-                commissionRate: 0, // Never expose % to professional
-              },
-            }
-          : {}),
-      }));
+      return appointments.map((app) => {
+        const rate = getEffectiveCommissionRate(app);
+        const split = splitCommission(app.pricePaid ?? 0, rate);
+        return {
+          ...app,
+          settledCommissionAmount: split.professionalShare,
+          pricePaid: 0,
+          commissionRateApplied: null,
+          clientPaymentMethod: null,
+          ...(app.professional
+            ? {
+                professional: {
+                  ...app.professional,
+                  commissionRate: 0, // Never expose % to professional
+                },
+              }
+            : {}),
+        };
+      });
     }
 
-    return appointments.map((app) => ({
-      ...app,
-      settledCommissionAmount:
-        (app.pricePaid ?? 0) * (app.professional?.commissionRate ?? 0.6),
-    }));
+    return appointments.map((app) => {
+      const rate = getEffectiveCommissionRate(app);
+      const split = splitCommission(app.pricePaid ?? 0, rate);
+      return {
+        ...app,
+        settledCommissionAmount: split.professionalShare,
+      };
+    });
   } catch (error) {
     console.error('Error fetching appointments:', error);
     return [];
@@ -509,10 +527,78 @@ export async function confirmAppointmentOccurrence(id: string, status: Appointme
     });
 
     revalidatePath('/dashboard');
+    revalidatePath('/dashboard/billing');
     return { success: true, appointment: updated };
   } catch (error) {
     console.error('Error confirming appointment occurrence:', error);
     return { success: false, error: 'Erro ao confirmar ocorrência do atendimento.' };
+  }
+}
+
+export async function confirmDayAppointmentsBatch(
+  items: { id: string; pricePaid: number; clientPaymentMethod: string }[]
+) {
+  try {
+    const session = await getSession();
+    if (!session || session.role !== 'ADMIN') {
+      return {
+        success: false,
+        error: 'Apenas administradoras podem fechar o dia em lote.',
+      };
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return {
+        success: false,
+        error: 'Selecione ao menos um atendimento pendente para confirmar.',
+      };
+    }
+
+    for (const item of items) {
+      if (
+        typeof item.pricePaid !== 'number' ||
+        !Number.isFinite(item.pricePaid) ||
+        item.pricePaid <= 0
+      ) {
+        return {
+          success: false,
+          error: 'Todos os atendimentos marcados precisam ter um valor válido maior que zero.',
+        };
+      }
+      if (!ALLOWED_CLIENT_PAYMENT_METHODS.has(item.clientPaymentMethod)) {
+        return {
+          success: false,
+          error: 'Informe uma forma de pagamento válida para cada atendimento.',
+        };
+      }
+    }
+
+    const results = await db.$transaction(
+      items.map((item) =>
+        db.appointment.updateMany({
+          where: {
+            id: item.id,
+            status: 'PENDING',
+            payoutStatus: 'UNSETTLED',
+          },
+          data: {
+            status: 'CONFIRMED',
+            pricePaid: Math.round(item.pricePaid * 100) / 100,
+            clientPaymentMethod: item.clientPaymentMethod,
+          },
+        })
+      )
+    );
+
+    const confirmedCount = results.reduce((acc, r) => acc + (r?.count ?? 0), 0);
+
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/billing');
+    revalidatePath('/dashboard/team', 'layout');
+    return { success: true, confirmedCount };
+  } catch (error) {
+    console.error('Error confirming day appointments in batch:', error);
+    return { success: false, error: 'Erro ao fechar os atendimentos do dia.' };
   }
 }
 

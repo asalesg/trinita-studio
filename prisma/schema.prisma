@@ -72,7 +72,8 @@ model Professional {
   joinedAt       DateTime         @default(now())
   user           User?
   appointments   Appointment[]
-  createdAt      DateTime         @default(now())
+  advances       ProfessionalAdvance[]
+  createdAt      DateTime              @default(now())
   updatedAt      DateTime         @updatedAt
 }
 
@@ -107,12 +108,14 @@ model Appointment {
   professionalId     String
   service            Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   serviceId          String
-  pricePaid          Float // gross price paid at appointment time
-  status             AppointmentStatus @default(PENDING)
-  recurrence         RecurrenceType    @default(NONE)
-  payoutStatus       PayoutStatus      @default(UNSETTLED)
-  paymentMethod      String? // PIX, CREDIT_CARD, DEBIT_CARD, CASH
-  paidAt             DateTime?
+  pricePaid             Float // gross price paid at appointment time
+  commissionRateApplied Float? // frozen commission rate when settled (protects history/IR)
+  clientPaymentMethod   String? // how the client paid the salon (PIX, CASH, DEBIT_CARD, CREDIT_CARD)
+  status                AppointmentStatus @default(PENDING)
+  recurrence            RecurrenceType    @default(NONE)
+  payoutStatus          PayoutStatus      @default(UNSETTLED)
+  paymentMethod         String? // how the salon paid the professional (PIX, CASH, DEBIT_CARD, CREDIT_CARD)
+  paidAt                DateTime?
   confirmationSentAt DateTime?
   reminderNotifiedAt DateTime?
   reminderSentAt     DateTime?
@@ -135,4 +138,19 @@ model PushSubscription {
 
   @@index([userId])
   @@index([endpoint])
+}
+
+model ProfessionalAdvance {
+  id             String       @id @default(uuid())
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  professionalId String
+  date           DateTime     @default(now())
+  amount         Float
+  reason         String
+  status         PayoutStatus @default(UNSETTLED)
+  settledAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([professionalId, status])
 }

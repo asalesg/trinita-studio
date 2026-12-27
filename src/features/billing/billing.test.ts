@@ -5,6 +5,8 @@ import {
   getUnsettledAppointments,
   settlePayout,
   reopenPayout,
+  createProfessionalAdvance,
+  deleteProfessionalAdvance,
 } from './actions';
 import { db } from '@/lib/db';
 import * as auth from '@/features/auth/actions';
@@ -83,6 +85,7 @@ describe('Billing & Commissions Server Actions', () => {
       ];
 
       vi.spyOn(db.appointment, 'findMany').mockResolvedValue(mockApps as never);
+      vi.spyOn(db.professionalAdvance, 'findMany').mockResolvedValue([] as never);
 
       const res = await getBillingReport('daily', 'all');
       expect(res.success).toBe(true);
@@ -125,11 +128,13 @@ describe('Billing & Commissions Server Actions', () => {
           pricePaid: 200.0,
           status: 'CONFIRMED',
           payoutStatus: 'SETTLED',
+          commissionRateApplied: 0.7,
           paymentMethod: 'PIX',
           professional: { name: 'Thais', commissionRate: 0.7 },
           service: { name: 'Aplicação de F1' },
         },
       ] as never);
+      vi.spyOn(db.professionalAdvance, 'findMany').mockResolvedValue([] as never);
 
       const adminRes = await getBillingReport('daily', 'all');
       expect(adminRes.success).toBe(true);
@@ -187,6 +192,7 @@ describe('Billing & Commissions Server Actions', () => {
       });
 
       vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as never);
+      vi.spyOn(db.professionalAdvance, 'findMany').mockResolvedValue([] as never);
       const res = await getUnsettledAppointments('laura-id');
       expect(res.success).toBe(true);
       expect(db.appointment.findMany).toHaveBeenCalled();
@@ -194,7 +200,7 @@ describe('Billing & Commissions Server Actions', () => {
   });
 
   describe('settlePayout', () => {
-    it('should execute transaction and mark appointments as settled', async () => {
+    it('should freeze commissionRateApplied and settle selected advances atomically', async () => {
       vi.mocked(auth.getSession).mockResolvedValue({
         id: 'usr-admin',
         username: 'admin',
@@ -203,18 +209,40 @@ describe('Billing & Commissions Server Actions', () => {
         professionalId: null,
       });
 
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([
+        { id: 'app-1', professional: { commissionRate: 0.65 } },
+        { id: 'app-2', professional: { commissionRate: 0.65 } },
+      ] as never);
+      const updateAppSpy = vi.spyOn(db.appointment, 'updateMany').mockResolvedValue({ count: 1 } as never);
+      const updateAdvSpy = vi.spyOn(db.professionalAdvance, 'updateMany').mockResolvedValue({ count: 1 } as never);
       vi.spyOn(db, '$transaction').mockResolvedValue([] as never);
 
       const res = await settlePayout(
         [
           { id: 'app-1', pricePaid: 100.0 },
-          { id: 'app-2', pricePaid: 45.0 }
+          { id: 'app-2', pricePaid: 45.0 },
         ],
-        'PIX'
+        'PIX',
+        ['adv-1']
       );
 
       expect(res.success).toBe(true);
       expect(db.$transaction).toHaveBeenCalled();
+      expect(updateAppSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            payoutStatus: 'SETTLED',
+            paymentMethod: 'PIX',
+            commissionRateApplied: 0.65,
+          }),
+        })
+      );
+      expect(updateAdvSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: ['adv-1'] }, status: 'UNSETTLED' },
+          data: expect.objectContaining({ status: 'SETTLED' }),
+        })
+      );
     });
   });
 
@@ -243,6 +271,7 @@ describe('Billing & Commissions Server Actions', () => {
       });
 
       const now = new Date();
+      vi.spyOn(db.appointment, 'findMany').mockResolvedValue([] as never);
       vi.spyOn(db.professional, 'findMany').mockResolvedValue([
         {
           id: 'p-dora',
@@ -252,6 +281,7 @@ describe('Billing & Commissions Server Actions', () => {
           pixKey: 'dora@pix',
           phone: null,
           commissionRate: 0.5,
+          advances: [],
           appointments: [
             {
               id: 'a-paid',
@@ -260,6 +290,7 @@ describe('Billing & Commissions Server Actions', () => {
               paidAt: now,
               pricePaid: 100,
               payoutStatus: 'SETTLED',
+              commissionRateApplied: 0.5,
               paymentMethod: 'PIX',
             },
           ],
@@ -270,8 +301,19 @@ describe('Billing & Commissions Server Actions', () => {
           type: 'MANICURE',
           active: true,
           pixKey: 'thais@pix',
-          phone: null,
+          phone: '(11) 98888-2222',
           commissionRate: 0.65,
+          advances: [
+            {
+              id: 'adv-1',
+              professionalId: 'p-thais',
+              amount: 30,
+              reason: 'Adiantamento quarta',
+              date: now,
+              status: 'UNSETTLED',
+              settledAt: null,
+            },
+          ],
           appointments: [
             {
               id: 'a-open',
@@ -280,6 +322,7 @@ describe('Billing & Commissions Server Actions', () => {
               paidAt: null,
               pricePaid: 200,
               payoutStatus: 'UNSETTLED',
+              commissionRateApplied: null,
               paymentMethod: null,
             },
           ],
@@ -288,12 +331,16 @@ describe('Billing & Commissions Server Actions', () => {
 
       const res = await getWeeklyClosingSummary();
       expect(res.success).toBe(true);
-      expect(res.data?.totalPendingToPay).toBe(130); // 200 * 0.65
+      expect(res.data?.totalPendingCommission).toBe(130); // 200 * 0.65
+      expect(res.data?.totalPendingAdvances).toBe(30);
+      expect(res.data?.totalPendingToPay).toBe(100); // 130 - 30 vale
       expect(res.data?.totalPendingProfessionals).toBe(1);
       expect(res.data?.totalPaidThisWeek).toBe(50); // 100 * 0.5
       // Pending professional sorted first
       expect(res.data?.rows[0].name).toBe('Thais');
       expect(res.data?.rows[0].unsettledCommission).toBe(130);
+      expect(res.data?.rows[0].unsettledAdvancesTotal).toBe(30);
+      expect(res.data?.rows[0].netToPay).toBe(100);
       expect(res.data?.rows[1].name).toBe('Dora');
       expect(res.data?.rows[1].settledThisWeekCommission).toBe(50);
     });
@@ -314,9 +361,73 @@ describe('Billing & Commissions Server Actions', () => {
       expect(db.appointment.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'a-paid' },
-          data: { payoutStatus: 'UNSETTLED', paymentMethod: null, paidAt: null },
+          data: {
+            payoutStatus: 'UNSETTLED',
+            paymentMethod: null,
+            commissionRateApplied: null,
+            paidAt: null,
+          },
         })
       );
+    });
+  });
+
+  describe('Professional Advances (Vales)', () => {
+    it('should restrict creating and deleting advances to ADMIN only', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'p-thais',
+      });
+
+      const createRes = await createProfessionalAdvance({
+        professionalId: 'p-thais',
+        amount: 50,
+      });
+      expect(createRes.success).toBe(false);
+
+      const deleteRes = await deleteProfessionalAdvance('adv-1');
+      expect(deleteRes.success).toBe(false);
+    });
+
+    it('should allow ADMIN to create an advance and block deleting an already-settled advance', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      const now = new Date();
+      vi.spyOn(db.professionalAdvance, 'create').mockResolvedValue({
+        id: 'adv-new',
+        professionalId: 'p-thais',
+        amount: 45,
+        reason: 'Almoço',
+        date: now,
+        status: 'UNSETTLED',
+        settledAt: null,
+      } as never);
+
+      const created = await createProfessionalAdvance({
+        professionalId: 'p-thais',
+        amount: 45,
+        reason: 'Almoço',
+      });
+      expect(created.success).toBe(true);
+      expect(created.advance?.amount).toBe(45);
+
+      vi.spyOn(db.professionalAdvance, 'findUnique').mockResolvedValue({
+        id: 'adv-settled',
+        status: 'SETTLED',
+      } as never);
+
+      const blocked = await deleteProfessionalAdvance('adv-settled');
+      expect(blocked.success).toBe(false);
+      expect(blocked.error).toContain('já foi descontado');
     });
   });
 });

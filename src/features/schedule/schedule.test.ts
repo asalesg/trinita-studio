@@ -7,6 +7,7 @@ import {
   updateAppointmentDuration,
   deleteAppointment,
   confirmAppointmentOccurrence,
+  confirmDayAppointmentsBatch,
 } from './actions';
 import { db } from '@/lib/db';
 import * as auth from '@/features/auth/actions';
@@ -397,6 +398,50 @@ describe('Schedule Slice Server Actions', () => {
       const res = await confirmAppointmentOccurrence('app-1', 'CONFIRMED');
       expect(res.success).toBe(true);
       expect(res.appointment?.status).toBe('CONFIRMED');
+    });
+  });
+
+  describe('confirmDayAppointmentsBatch', () => {
+    it('should restrict batch day closing to ADMIN only', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-thais',
+        username: 'thais',
+        name: 'Thais',
+        role: 'PROFESSIONAL',
+        professionalId: 'prof-thais',
+      });
+
+      const res = await confirmDayAppointmentsBatch([
+        { id: 'app-1', pricePaid: 80, clientPaymentMethod: 'PIX' },
+      ]);
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('Apenas administradoras');
+    });
+
+    it('should validate prices and payment methods and confirm pending appointments in a transaction', async () => {
+      vi.mocked(auth.getSession).mockResolvedValue({
+        id: 'usr-ro',
+        username: 'ro',
+        name: 'Rô',
+        role: 'ADMIN',
+        professionalId: null,
+      });
+
+      const badMethod = await confirmDayAppointmentsBatch([
+        { id: 'app-1', pricePaid: 80, clientPaymentMethod: 'CRYPTO' },
+      ]);
+      expect(badMethod.success).toBe(false);
+
+      vi.spyOn(db.appointment, 'updateMany').mockResolvedValue({ count: 1 } as never);
+      vi.spyOn(db, '$transaction').mockResolvedValue([{ count: 1 }, { count: 1 }] as never);
+
+      const ok = await confirmDayAppointmentsBatch([
+        { id: 'app-1', pricePaid: 80, clientPaymentMethod: 'PIX' },
+        { id: 'app-2', pricePaid: 110, clientPaymentMethod: 'CREDIT_CARD' },
+      ]);
+      expect(ok.success).toBe(true);
+      expect(ok.confirmedCount).toBe(2);
+      expect(db.$transaction).toHaveBeenCalled();
     });
   });
 

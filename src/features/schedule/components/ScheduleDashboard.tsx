@@ -28,14 +28,11 @@ import {
   updateAppointmentDuration,
   deleteAppointment,
   confirmAppointmentOccurrence,
+  confirmDayAppointmentsBatch,
   markWhatsAppSent,
   ClientOption,
 } from '@/features/schedule/actions';
-import PushAlertToggle from '@/features/notifications/components/PushAlertToggle';
-import {
-  buildConfirmationWhatsAppUrl,
-  buildReminderWhatsAppUrl,
-} from '@/lib/whatsapp';
+import { buildConfirmationWhatsAppUrl } from '@/lib/whatsapp';
 import {
   Professional,
   ProfessionalType,
@@ -53,13 +50,15 @@ import {
   Scissors,
   Clock,
   Check,
+  CheckCheck,
   RotateCcw,
   ChevronLeft,
   ChevronRight,
   Loader2,
   Lock,
   MessageCircle,
-  Bell,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { ptBR } from 'date-fns/locale';
 import {
@@ -75,11 +74,13 @@ import {
   getProfessionalSpecialties,
   getSpecialtyBadgeClass,
   minutesToSlot,
+  parseDateInput,
   PAYMENT_METHOD_LABELS,
   slotToMinutes,
   SPECIALTY_LABELS,
   toDateInputValue,
 } from '@/lib/format';
+import { fromCents, toCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
 interface ScheduleDashboardProps {
@@ -87,6 +88,7 @@ interface ScheduleDashboardProps {
   initialProfessionals: Professional[];
   initialServices: Service[];
   initialClients?: ClientOption[];
+  initialDateStr?: string;
 }
 
 interface AppointmentWithRelations extends Appointment {
@@ -131,6 +133,13 @@ const DURATION_OPTIONS: number[] = [
 
 const QUICK_DURATION_PRESETS = [30, 45, 60, 90, 120, 180];
 
+const CLIENT_PAYMENT_OPTIONS = [
+  { value: 'PIX', label: 'PIX' },
+  { value: 'CASH', label: 'Dinheiro' },
+  { value: 'DEBIT_CARD', label: 'Débito' },
+  { value: 'CREDIT_CARD', label: 'Crédito' },
+] as const;
+
 function snapDuration15(minutes?: number | null): number {
   const raw = typeof minutes === 'number' && !isNaN(minutes) ? minutes : 30;
   const snapped = Math.round(raw / 15) * 15;
@@ -148,10 +157,14 @@ export default function ScheduleDashboard({
   initialProfessionals,
   initialServices,
   initialClients = [],
+  initialDateStr,
 }: ScheduleDashboardProps) {
-  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(() =>
+    initialDateStr ? parseDateInput(initialDateStr) : new Date()
+  );
   const [appointments, setAppointments] = useState<AppointmentWithRelations[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showCalendar, setShowCalendar] = useState(true);
   const [actionFeedback, setActionFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -159,18 +172,14 @@ export default function ScheduleDashboard({
     appointmentId?: string;
     whatsappSent?: boolean;
   } | null>(null);
-  const [highlightedReminderId, setHighlightedReminderId] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('reminder');
-  });
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 60_000);
-    return () => window.clearInterval(interval);
-  }, []);
+  // Batch Close Day modal state (ADMIN only)
+  const [isCloseDayOpen, setIsCloseDayOpen] = useState(false);
+  const [closeDayBusy, setCloseDayBusy] = useState(false);
+  const [closeDayError, setCloseDayError] = useState<string | null>(null);
+  const [closeDaySelected, setCloseDaySelected] = useState<Record<string, boolean>>({});
+  const [closeDayPrices, setCloseDayPrices] = useState<Record<string, string>>({});
+  const [closeDayMethods, setCloseDayMethods] = useState<Record<string, string>>({});
 
   const [mobileProfFilter, setMobileProfFilter] = useState<string>('all');
   const [mobileViewMode, setMobileViewMode] = useState<'all' | 'booked'>('all');
@@ -626,41 +635,22 @@ export default function ScheduleDashboard({
     }
   };
 
-  const handleOpenWhatsApp = async (
-    appointmentId: string,
-    url: string | null,
-    kind: 'confirmation' | 'reminder'
-  ) => {
+  const handleOpenWhatsApp = async (appointmentId: string, url: string | null) => {
     if (!url) return;
     window.open(url, '_blank', 'noopener,noreferrer');
 
     const nowIso = new Date();
     setAppointments((prev) =>
-      prev.map((a) =>
-        a.id === appointmentId
-          ? kind === 'confirmation'
-            ? { ...a, confirmationSentAt: nowIso }
-            : { ...a, reminderSentAt: nowIso }
-          : a
-      )
+      prev.map((a) => (a.id === appointmentId ? { ...a, confirmationSentAt: nowIso } : a))
     );
     setSelectedApp((prev) =>
-      prev && prev.id === appointmentId
-        ? kind === 'confirmation'
-          ? { ...prev, confirmationSentAt: nowIso }
-          : { ...prev, reminderSentAt: nowIso }
-        : prev
+      prev && prev.id === appointmentId ? { ...prev, confirmationSentAt: nowIso } : prev
     );
-    if (kind === 'confirmation') {
-      setActionFeedback((prev) =>
-        prev && prev.appointmentId === appointmentId ? { ...prev, whatsappSent: true } : prev
-      );
-    }
-    if (kind === 'reminder' && highlightedReminderId === appointmentId) {
-      setHighlightedReminderId(null);
-    }
+    setActionFeedback((prev) =>
+      prev && prev.appointmentId === appointmentId ? { ...prev, whatsappSent: true } : prev
+    );
 
-    await markWhatsAppSent(appointmentId, kind);
+    await markWhatsAppSent(appointmentId, 'confirmation');
   };
 
   const handleDetailsDurationUpdate = async (newDuration: number) => {
@@ -738,22 +728,99 @@ export default function ScheduleDashboard({
   const confirmedCount = visibleAppointments.filter((a) => a.status === 'CONFIRMED').length;
   const pendingCount = visibleAppointments.length - confirmedCount;
 
-  // Upcoming appointments within ~2h30 that still need a WhatsApp reminder (or clicked from Push)
-  const dueReminders = useMemo(() => {
-    if (isReadOnly) return [];
-    const minWindow = nowMs - 10 * 60_000;
-    const maxWindow = nowMs + 150 * 60_000;
+  const pendingAppointmentsForDay = useMemo(
+    () =>
+      appointments
+        .filter((a) => a.status === 'PENDING')
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
+    [appointments]
+  );
 
-    return visibleAppointments
-      .filter((app) => {
-        if (highlightedReminderId && app.id === highlightedReminderId) return true;
-        if (app.reminderSentAt) return false;
-        if (app.status === 'CONFIRMED') return false;
-        const t = new Date(app.date).getTime();
-        return t >= minWindow && t <= maxWindow;
-      })
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [visibleAppointments, isReadOnly, highlightedReminderId, nowMs]);
+  const openCloseDayModal = () => {
+    const checks: Record<string, boolean> = {};
+    const prices: Record<string, string> = {};
+    const methods: Record<string, string> = {};
+    for (const app of pendingAppointmentsForDay) {
+      checks[app.id] = true;
+      prices[app.id] = (app.pricePaid ?? app.service.price ?? 0).toFixed(2);
+      methods[app.id] = app.clientPaymentMethod || 'PIX';
+    }
+    setCloseDaySelected(checks);
+    setCloseDayPrices(prices);
+    setCloseDayMethods(methods);
+    setCloseDayError(null);
+    setIsCloseDayOpen(true);
+  };
+
+  const closeDaySummary = useMemo(() => {
+    let selectedCount = 0;
+    let totalCents = 0;
+    const byMethodCents: Record<string, number> = {
+      PIX: 0,
+      CASH: 0,
+      DEBIT_CARD: 0,
+      CREDIT_CARD: 0,
+    };
+
+    for (const app of pendingAppointmentsForDay) {
+      if (!closeDaySelected[app.id]) continue;
+      selectedCount += 1;
+      const val = parseFloat((closeDayPrices[app.id] || '0').replace(',', '.')) || 0;
+      const cents = toCents(val);
+      totalCents += cents;
+      const method = closeDayMethods[app.id] || 'PIX';
+      byMethodCents[method] = (byMethodCents[method] ?? 0) + cents;
+    }
+
+    return {
+      selectedCount,
+      total: fromCents(totalCents),
+      byMethod: {
+        PIX: fromCents(byMethodCents.PIX),
+        CASH: fromCents(byMethodCents.CASH),
+        DEBIT_CARD: fromCents(byMethodCents.DEBIT_CARD),
+        CREDIT_CARD: fromCents(byMethodCents.CREDIT_CARD),
+      },
+    };
+  }, [pendingAppointmentsForDay, closeDaySelected, closeDayPrices, closeDayMethods]);
+
+  const handleConfirmCloseDay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCloseDayError(null);
+
+    const chosen = pendingAppointmentsForDay.filter((app) => closeDaySelected[app.id]);
+    if (chosen.length === 0) {
+      setCloseDayError('Marque ao menos um atendimento realizado para fechar o dia.');
+      return;
+    }
+
+    const items = chosen.map((app) => ({
+      id: app.id,
+      pricePaid: parseFloat((closeDayPrices[app.id] || '0').replace(',', '.')) || 0,
+      clientPaymentMethod: closeDayMethods[app.id] || 'PIX',
+    }));
+
+    if (items.some((item) => item.pricePaid <= 0)) {
+      setCloseDayError('Todos os atendimentos marcados devem ter um valor maior que zero.');
+      return;
+    }
+
+    setCloseDayBusy(true);
+    const res = await confirmDayAppointmentsBatch(items);
+    setCloseDayBusy(false);
+
+    if (res.success) {
+      const count = res.confirmedCount ?? items.length;
+      setIsCloseDayOpen(false);
+      setActionFeedback({
+        type: 'success',
+        message: `Dia fechado! ${count} ${count === 1 ? 'atendimento confirmado' : 'atendimentos confirmados'} (${formatCurrency(closeDaySummary.total)}) e lançados no fechamento da semana.`,
+      });
+      loadAppointmentsData(selectedDate);
+    } else {
+      setCloseDayError(res.error || 'Não foi possível fechar os atendimentos do dia.');
+    }
+  };
 
   const mobileFilteredProfessionals = useMemo(
     () =>
@@ -934,7 +1001,17 @@ export default function ScheduleDashboard({
 
           {!isReadOnly && (
             <>
-              <PushAlertToggle />
+              {session.role === 'ADMIN' && pendingAppointmentsForDay.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={openCloseDayModal}
+                  className="rounded-full border-primary/35 bg-card hover:bg-accent/50 text-foreground px-3.5 h-10 text-xs sm:text-sm font-medium"
+                >
+                  <CheckCheck className="h-4 w-4 mr-1.5 text-primary" aria-hidden="true" />
+                  Fechar o Dia ({pendingAppointmentsForDay.length})
+                </Button>
+              )}
               <Button
                 type="button"
                 onClick={() => openBookingModal('09:00', displayedProfessionals[0]?.id || '')}
@@ -990,8 +1067,7 @@ export default function ScheduleDashboard({
                 onClick={() =>
                   handleOpenWhatsApp(
                     actionFeedback.appointmentId!,
-                    actionFeedback.whatsappUrl!,
-                    'confirmation'
+                    actionFeedback.whatsappUrl!
                   )
                 }
                 className="rounded-full h-8 px-3.5 text-xs font-semibold bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
@@ -1013,175 +1089,156 @@ export default function ScheduleDashboard({
         </div>
       )}
 
-      {/* 2-Hour Upcoming WhatsApp Reminders Queue (ADM & Professional only) */}
-      {!isReadOnly && dueReminders.length > 0 && (
-        <section
-          aria-label="Lembretes de WhatsApp para as próximas 2 horas"
-          className="rounded-2xl border border-pending-border bg-pending-bg/60 p-4 space-y-2.5"
-        >
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-pending-fg">
-            <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              {dueReminders.length === 1
-                ? '1 lembrete pronto para enviar (próximas 2h)'
-                : `${dueReminders.length} lembretes prontos para enviar (próximas 2h)`}
-            </span>
-          </div>
+      <div className="flex flex-col lg:flex-row gap-3.5 items-start">
+        {/* LEFT RAIL: Compact Calendar + Daily Summary */}
+        {showCalendar && (
+          <aside className="w-full lg:w-52 shrink-0 space-y-3">
+            <div className="rounded-2xl border border-border bg-card p-1.5 flex justify-center">
+              <Calendar
+                mode="single"
+                selected={selectedDate}
+                onSelect={(date) => date && setSelectedDate(date)}
+                locale={ptBR}
+                className="bg-transparent p-1 [--cell-size:--spacing(6)]"
+              />
+            </div>
 
-          <div className="space-y-2">
-            {dueReminders.map((app) => {
-              const reminderUrl = buildReminderWhatsAppUrl({
-                clientName: app.clientName,
-                clientPhone: app.clientPhone,
-                professionalName: app.professional.name,
-                serviceName: app.service.name,
-                date: app.date,
-                durationMinutes: app.durationMinutes,
-              });
-
-              return (
-                <div
-                  key={app.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-card border border-border"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-semibold text-foreground truncate">
-                      {formatTimeSlot(app.date)} · {app.clientName}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground truncate">
-                      {app.service.name} com {app.professional.name} · {app.clientPhone}
-                    </div>
-                  </div>
-                  {reminderUrl && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => handleOpenWhatsApp(app.id, reminderUrl, 'reminder')}
-                      className="rounded-full h-8 px-3.5 text-xs font-semibold bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0 shrink-0 self-start sm:self-center"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                      Enviar lembrete no WhatsApp
-                    </Button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      <div className="flex flex-col lg:flex-row gap-5 items-start">
-        {/* LEFT RAIL: Calendar + Daily Summary */}
-        <aside className="w-full lg:w-64 shrink-0 space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-3 flex justify-center">
-            <Calendar
-              mode="single"
-              selected={selectedDate}
-              onSelect={(date) => date && setSelectedDate(date)}
-              locale={ptBR}
-              className="bg-transparent"
-            />
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-            {isReadOnly ? (
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Horários ocupados hoje</span>
-                <span className="text-lg font-bold tabular-nums text-foreground">
-                  {visibleAppointments.length}
-                </span>
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 divide-x divide-border text-center">
-                <div className="px-2">
-                  <div className="text-xl font-bold tabular-nums text-foreground">
+            <div className="rounded-2xl border border-border bg-card p-3 space-y-2.5">
+              {isReadOnly ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-muted-foreground">Ocupados hoje</span>
+                  <span className="text-base font-bold tabular-nums text-foreground">
                     {visibleAppointments.length}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">Total</div>
+                  </span>
                 </div>
-                <div className="px-2">
-                  <div className="text-xl font-bold tabular-nums text-confirmed-fg">
-                    {confirmedCount}
+              ) : (
+                <div className="grid grid-cols-3 divide-x divide-border text-center">
+                  <div className="px-1">
+                    <div className="text-base font-bold tabular-nums text-foreground">
+                      {visibleAppointments.length}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">Total</div>
                   </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">Realizados</div>
-                </div>
-                <div className="px-2">
-                  <div className="text-xl font-bold tabular-nums text-pending-fg">
-                    {pendingCount}
+                  <div className="px-1">
+                    <div className="text-base font-bold tabular-nums text-confirmed-fg">
+                      {confirmedCount}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">Feitos</div>
                   </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">Pendentes</div>
+                  <div className="px-1">
+                    <div className="text-base font-bold tabular-nums text-pending-fg">
+                      {pendingCount}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">Pendentes</div>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {!isReadOnly && (
-              <div className="pt-4 border-t border-border space-y-2.5 text-xs">
-                <div className="flex items-center gap-2.5 text-foreground">
-                  <span className="w-2.5 h-2.5 rounded-full bg-manicure-fg shrink-0" aria-hidden="true" />
-                  <span>Manicure (Agendado)</span>
+              {!isReadOnly && (
+                <div className="pt-2.5 border-t border-border grid grid-cols-2 gap-x-2 gap-y-1.5 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-foreground truncate">
+                    <span
+                      className="w-2 h-2 rounded-full bg-manicure-fg shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Manicure</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-foreground truncate">
+                    <span
+                      className="w-2 h-2 rounded-full bg-hair-fg shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Cabelo</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-foreground truncate">
+                    <span
+                      className="w-2 h-2 rounded-full bg-depilation-fg shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Depilação</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-foreground font-medium truncate">
+                    <span
+                      className="w-2 h-2 rounded-full bg-confirmed-fg shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Realizado</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2.5 text-foreground">
-                  <span className="w-2.5 h-2.5 rounded-full bg-hair-fg shrink-0" aria-hidden="true" />
-                  <span>Cabeleireira (Agendado)</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-foreground">
-                  <span className="w-2.5 h-2.5 rounded-full bg-depilation-fg shrink-0" aria-hidden="true" />
-                  <span>Depilação (Agendado)</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-foreground font-medium">
-                  <span className="w-2.5 h-2.5 rounded-full bg-confirmed-fg shrink-0" aria-hidden="true" />
-                  <span>Atendimento Realizado</span>
-                </div>
-              </div>
-            )}
+              )}
 
-            <p className="text-xs text-muted-foreground leading-relaxed pt-3 border-t border-border">
-              {isReadOnly
-                ? 'Modo visitante: dados pessoais e telefones das clientes permanecem ocultos por privacidade.'
-                : 'Clique em um horário livre para agendar ou arraste a borda inferior de um agendamento para esticar de 15 em 15 min.'}
-            </p>
-          </div>
-        </aside>
+              {isReadOnly && (
+                <p className="text-[11px] text-muted-foreground leading-snug pt-2 border-t border-border">
+                  Dados pessoais permanecem ocultos no modo visitante.
+                </p>
+              )}
+            </div>
+          </aside>
+        )}
 
         {/* RIGHT PANEL */}
         <section className="flex-1 min-w-0 w-full space-y-3">
-          {roleProfessionals.length > 1 && (
-            <div
-              role="group"
-              aria-label="Filtrar agenda por especialidade"
-              className="flex flex-wrap items-center gap-2"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {roleProfessionals.length > 1 ? (
+              <div
+                role="group"
+                aria-label="Filtrar agenda por especialidade"
+                className="flex flex-wrap items-center gap-2"
+              >
+                {(
+                  [
+                    { value: 'ALL', label: 'Todas as áreas' },
+                    { value: 'MANICURE', label: 'Manicure' },
+                    { value: 'HAIRDRESSER', label: 'Cabeleireira' },
+                    { value: 'DEPILATION', label: 'Depilação' },
+                  ] as { value: 'ALL' | ProfessionalType; label: string }[]
+                ).map((opt) => {
+                  const active = specialtyFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setSpecialtyFilter(opt.value);
+                        setMobileProfFilter('all');
+                      }}
+                      aria-pressed={active}
+                      className={cn(
+                        'px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary/60'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div />
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowCalendar((prev) => !prev)}
+              aria-pressed={!showCalendar}
+              title={showCalendar ? 'Recolher calendário lateral' : 'Mostrar calendário lateral'}
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
             >
-              {(
-                [
-                  { value: 'ALL', label: 'Todas as áreas' },
-                  { value: 'MANICURE', label: 'Manicure' },
-                  { value: 'HAIRDRESSER', label: 'Cabeleireira' },
-                  { value: 'DEPILATION', label: 'Depilação' },
-                ] as { value: 'ALL' | ProfessionalType; label: string }[]
-              ).map((opt) => {
-                const active = specialtyFilter === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setSpecialtyFilter(opt.value);
-                      setMobileProfFilter('all');
-                    }}
-                    aria-pressed={active}
-                    className={cn(
-                      'px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary/60'
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+              {showCalendar ? (
+                <>
+                  <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
+                  Expandir grade
+                </>
+              ) : (
+                <>
+                  <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Calendário
+                </>
+              )}
+            </button>
+          </div>
 
           {/* MOBILE VIEW */}
           <div className="md:hidden space-y-3">
@@ -2370,9 +2427,9 @@ export default function ScheduleDashboard({
                 </div>
               </dl>
 
-              {/* WhatsApp 1-click Confirmation & 2h Reminder */}
+              {/* WhatsApp Confirmation */}
               {(() => {
-                const waPayload = {
+                const confirmUrl = buildConfirmationWhatsAppUrl({
                   clientName: selectedApp.clientName,
                   clientPhone: selectedApp.clientPhone,
                   professionalName: selectedApp.professional.name,
@@ -2380,53 +2437,22 @@ export default function ScheduleDashboard({
                   date: selectedApp.date,
                   durationMinutes: selectedApp.durationMinutes,
                   recurrence: selectedApp.recurrence,
-                };
-                const confirmUrl = buildConfirmationWhatsAppUrl(waPayload);
-                const reminderUrl = buildReminderWhatsAppUrl(waPayload);
+                });
 
-                if (!confirmUrl && !reminderUrl) return null;
+                if (!confirmUrl) return null;
 
                 return (
-                  <div className="p-3.5 rounded-xl bg-secondary/40 border border-border space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium text-muted-foreground inline-flex items-center gap-1.5">
-                        <MessageCircle className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                        WhatsApp da Cliente (grátis · 1 clique)
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {confirmUrl && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() =>
-                            handleOpenWhatsApp(selectedApp.id, confirmUrl, 'confirmation')
-                          }
-                          className="rounded-xl h-8 text-xs font-semibold justify-center bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
-                        >
-                          <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                          {selectedApp.confirmationSentAt
-                            ? 'Confirmação enviada ✓'
-                            : 'Enviar Confirmação'}
-                        </Button>
-                      )}
-                      {reminderUrl && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() =>
-                            handleOpenWhatsApp(selectedApp.id, reminderUrl, 'reminder')
-                          }
-                          className="rounded-xl h-8 text-xs font-semibold justify-center bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
-                        >
-                          <Bell className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                          {selectedApp.reminderSentAt
-                            ? 'Lembrete 2h enviado ✓'
-                            : 'Enviar Lembrete 2h'}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => handleOpenWhatsApp(selectedApp.id, confirmUrl)}
+                    className="w-full rounded-xl h-9 text-xs font-semibold justify-center bg-whatsapp-bg hover:bg-whatsapp-hover text-whatsapp-fg border-0"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    {selectedApp.confirmationSentAt
+                      ? 'Reenviar Confirmação no WhatsApp ✓'
+                      : 'Enviar Confirmação no WhatsApp'}
+                  </Button>
                 );
               })()}
 
@@ -2612,6 +2638,193 @@ export default function ScheduleDashboard({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* MODAL 3: Batch Close Day Dialog (ADMIN only) */}
+      {session.role === 'ADMIN' && (
+        <Dialog open={isCloseDayOpen} onOpenChange={setIsCloseDayOpen}>
+          <DialogContent className="sm:max-w-3xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-card border-border text-card-foreground overscroll-contain">
+            <DialogHeader>
+              <DialogTitle className="font-display text-2xl font-semibold">
+                Fechar o Dia — {formatShortDate(selectedDate)}
+              </DialogTitle>
+              <DialogDescription>
+                Confirme em lote os atendimentos realizados hoje, ajuste valores se necessário e
+                registre como cada cliente pagou. Assim a sexta-feira já fica pronta!
+              </DialogDescription>
+            </DialogHeader>
+
+            {pendingAppointmentsForDay.length === 0 ? (
+              <div className="text-center py-8 space-y-3 text-muted-foreground">
+                <Check className="h-8 w-8 mx-auto text-confirmed-fg" aria-hidden="true" />
+                <p className="text-sm font-medium text-foreground">
+                  Todos os atendimentos deste dia já foram confirmados!
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsCloseDayOpen(false)}
+                  className="rounded-full"
+                >
+                  Fechar
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmCloseDay} className="space-y-4 pt-1">
+                {closeDayError && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs font-medium"
+                  >
+                    {closeDayError}
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-border divide-y divide-border/80 max-h-[46vh] overflow-y-auto">
+                  {pendingAppointmentsForDay.map((app) => {
+                    const checked = Boolean(closeDaySelected[app.id]);
+                    const method = closeDayMethods[app.id] || 'PIX';
+                    return (
+                      <div
+                        key={app.id}
+                        className={cn(
+                          'p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-opacity',
+                          !checked && 'opacity-45'
+                        )}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setCloseDaySelected((prev) => ({
+                                ...prev,
+                                [app.id]: !prev[app.id],
+                              }))
+                            }
+                            aria-label={`Confirmar atendimento de ${app.clientName}`}
+                            className="h-4 w-4 mt-1 accent-primary cursor-pointer shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-semibold text-foreground truncate">
+                              {formatTimeSlot(app.date)} · {app.clientName}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground truncate">
+                              {app.service.name} · com{' '}
+                              <strong className="text-foreground/85">{app.professional.name}</strong>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs text-muted-foreground">R$</span>
+                            <Input
+                              type="text"
+                              inputMode="decimal"
+                              disabled={!checked}
+                              aria-label={`Valor cobrado de ${app.clientName}`}
+                              value={closeDayPrices[app.id] ?? ''}
+                              onChange={(e) =>
+                                setCloseDayPrices((prev) => ({
+                                  ...prev,
+                                  [app.id]: e.target.value,
+                                }))
+                              }
+                              className="w-24 h-8 text-right text-xs tabular-nums"
+                            />
+                          </div>
+
+                          <div
+                            role="radiogroup"
+                            aria-label={`Forma de pagamento de ${app.clientName}`}
+                            className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5"
+                          >
+                            {CLIENT_PAYMENT_OPTIONS.map((opt) => {
+                              const active = method === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  disabled={!checked}
+                                  onClick={() =>
+                                    setCloseDayMethods((prev) => ({
+                                      ...prev,
+                                      [app.id]: opt.value,
+                                    }))
+                                  }
+                                  className={cn(
+                                    'px-2 py-1 rounded-md text-[11px] font-medium transition-colors',
+                                    active
+                                      ? 'bg-primary text-primary-foreground'
+                                      : 'text-muted-foreground hover:text-foreground'
+                                  )}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Live Daily Cash Summary */}
+                <div className="p-3.5 rounded-xl bg-secondary/60 border border-border space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Caixa do dia ({closeDaySummary.selectedCount} de{' '}
+                      {pendingAppointmentsForDay.length} marcados)
+                    </span>
+                    <span className="text-lg font-bold tabular-nums text-primary">
+                      {formatCurrency(closeDaySummary.total)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-2 border-t border-border/70">
+                    {CLIENT_PAYMENT_OPTIONS.map((opt) => (
+                      <div
+                        key={opt.value}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-card border border-border/80"
+                      >
+                        <span className="text-muted-foreground">{opt.label}</span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatCurrency(closeDaySummary.byMethod[opt.value])}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <DialogFooter className="gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setIsCloseDayOpen(false)}
+                    className="rounded-full"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={closeDayBusy || closeDaySummary.selectedCount === 0}
+                    className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5"
+                  >
+                    {closeDayBusy
+                      ? 'Confirmando…'
+                      : `Confirmar ${closeDaySummary.selectedCount} ${
+                          closeDaySummary.selectedCount === 1 ? 'Atendimento' : 'Atendimentos'
+                        }`}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
